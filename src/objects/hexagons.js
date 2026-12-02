@@ -10,6 +10,9 @@ const FLY_TIME = 0.4; // how long each flight takes
 const FLY_STAGGER = 0.1; // delay between each tile starting
 
 let tileNum = 0
+let w = 0
+let h = 0
+let centerPos = 0
 
 let todayLetters = []
 const lettersReady = fetch("/api/letters")
@@ -20,24 +23,29 @@ const lettersReady = fetch("/api/letters")
     // still draw the hexagons (blank) if the letters can't be loaded
     .catch((err) => console.error("couldn't load today's letters", err));
 
-export async function addInitHoneycomb(k, centerPos) {
-    // tiles need their letters, so wait for the fetch (usually already done by now)
+export async function addInitHoneycomb(k) {
+    // tiles need their letters, so wait for the fetch
     await lettersReady;
+    centerPos = k.vec2(k.width() / 2, 220)
     const centerHex = addHexagon(k, centerPos, 0);
     k.tween(0, 1, POP_GROW_TIME, (s) => centerHex.scale = k.vec2(s), k.easings.easeOutBack);
 
-    const w = centerHex.width
-    const h = centerHex.height
+    w = centerHex.width
+    h = centerHex.height
     centerPos = snapToPixels(k, centerPos, w, h);
     centerHex.pos = centerPos;
     // first 6 tiles
     for (let i = 0; i < 6; i++) {
-        const offset = getTileOffset(k, tileNum, w, h);
-        const endPos = snapToPixels(k, centerPos.add(offset), w, h);
-        const startPos = centerPos.add(offset.unit().scale(k.width()));
-        const tile = addHexagon(k, startPos);
-        flyIn(k, tile, endPos, FLY_START + (tileNum - 1) * FLY_STAGGER);
+       newTile(k)
     }
+}
+
+export function newTile(k) {
+    const offset = getTileOffset(k, tileNum, w, h);
+    const endPos = snapToPixels(k, centerPos.add(offset), w, h);
+    const startPos = centerPos.add(offset.unit().scale(k.width()));
+    const tile = addHexagon(k, startPos);
+    flyIn(k, tile, endPos, FLY_START + (tileNum - 1) * FLY_STAGGER);
 }
 
 function getTileDirection(k, w, h) {
@@ -53,32 +61,28 @@ function getTileDirection(k, w, h) {
 
 // from the center tile, how much to move x / y for index
 function getTileOffset(k, index, w, h) {
-    if (index === 0) return k.vec2(0, 0);
     const dir = getTileDirection(k, w, h);
 
-    // 1. find which ring the tile is in
-    let ring = 1;
-    let firstTileInRing = 1;
-    while (index >= firstTileInRing + 6 * ring) {
-        firstTileInRing += 6 * ring;
-        ring++;
-    }
+    // ring 1: the 6 neighbours, clockwise from the top
+    const ring1 = [dir.up, dir.upRight, dir.downRight, dir.down, dir.downLeft, dir.upLeft];
 
-    // 2. start at the ring's top tile: move up `ring` times from the center
-    let pos = dir.up.scale(ring);
+    // ring 2: anti-clockwise from left
+    const ring2 = [
+        dir.upLeft.add(dir.downLeft), // left
+        dir.downLeft.scale(2),
+        dir.downLeft.add(dir.down),
+        dir.down.scale(2), // bottom
+        dir.down.add(dir.downRight),
+        dir.downRight.scale(2),
+        dir.downRight.add(dir.upRight), // right
+        dir.upRight.scale(2),
+        dir.upRight.add(dir.up),
+        dir.up.scale(2), // top
+        dir.up.add(dir.upLeft),
+        dir.upLeft.scale(2),
+    ];
 
-    // 3. walk clockwise around the ring until we reach our tile.
-    //    the ring has 6 sides, each `ring` tiles long. from the top tile,
-    //    clockwise is heading down-right first, then turning clockwise each side
-    const sides = [dir.downRight, dir.down, dir.downLeft, dir.upLeft, dir.up, dir.upRight];
-    let tilesToWalk = index - firstTileInRing;
-    for (const side of sides) {
-        const walk = Math.min(tilesToWalk, ring); // keep going for the entire 'ring' side
-        pos = pos.add(side.scale(walk));
-        tilesToWalk -= walk;
-        if (tilesToWalk === 0) break;
-    }
-    return pos;
+    return [k.vec2(0, 0), ...ring1, ...ring2][index];
 }
 
 function addHexagon(k, pos, scale = 1) {

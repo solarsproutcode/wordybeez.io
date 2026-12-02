@@ -1,14 +1,26 @@
 import { colorPallete } from "../config";
 import { addTextBox } from "../helpers";
-import { addInitHoneycomb } from "../objects/hexagons";
+import { addInitHoneycomb, newTile } from "../objects/hexagons";
 import { removeLastLetter } from "../objects/word";
 import { addScore } from "../objects/score";
+
+export let level = 1
+
+export function increaseLevel(k) {
+    level++;
+    newTile(k)
+    addOopsButton(k)
+}
+
+export function discardTiles(k) {
+    
+}
 
 export function game(k) {
     return k.scene("game", () => {
         // sprite size is only known once assets have loaded
         k.onLoad(() => {
-            addInitHoneycomb(k, k.vec2(k.width() / 2, 220));
+            addInitHoneycomb(k);
             addOopsButton(k);
             addScore(k);
         });

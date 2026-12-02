@@ -17,7 +17,6 @@ export function title(k) {
             fadeOut = true;
             slideOutTitle(k, () => k.go("game"));
         };
-        // shown faded from the start, comes to full opacity once a powerup is picked
         const startGame = addStartButton(k, onStartFn);
         addPowerups(k, {
             onSelect: () => setStartReady(startGame),

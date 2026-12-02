@@ -2,6 +2,7 @@ import { colorPallete } from "../config";
 import { addTextBox, flyBee } from "../helpers";
 import { LETTER_POINTS } from "./letters";
 import { increaseScore } from "./score";
+import { increaseLevel, discardTiles } from "../scenes/game";
 
 const TALLY_STAGGER = 0.25; // delay between each letter being counted
 const BEE_LEAD_IN = 0.3; // time for the bee to fly in
@@ -21,8 +22,8 @@ export function addDeliverButton(k, wordHexes) {
         deliver.wait(0.3, () => deliver.destroy());
         tallyScore(k, wordHexes)
         k.wait(BEE_LEAD_IN + (wordHexes.length - 1) * TALLY_STAGGER + 0.6, () => slideOutWord(k, wordHexes));
-
-        // animate bees / change to next level
+        discardTiles(k);
+        increaseLevel(k);
     });
     return deliver
 }
