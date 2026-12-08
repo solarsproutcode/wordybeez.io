@@ -1,28 +1,54 @@
 import { colorPallete } from "../config";
 import { addPowerups } from "../objects/powerups"
-import { addTextBox } from "../helpers"
+import { addTextBox, slideOutLeft } from "../helpers"
 import { addBackground } from "./background"
+import { loadLetters } from "../objects/hexagons"
+
+// true once Start is pressed, button presses on powerups stop
+let starting = false;
 
 export function title(k) {
     return k.scene("title", () => {
+        starting = false;
         addBackground(k)
         k.add([
             k.sprite("picnic"),
             k.pos(k.width()/2, 220),
             k.anchor("center"),
         ]);
-        let fadeOut = false;
-        const onStartFn = () => {
-            if (fadeOut) return;
-            fadeOut = true;
-            slideOutTitle(k, () => k.go("game"));
-        };
-        const startGame = addStartButton(k, onStartFn);
+        const startGame = addStartButton(k, () => onStartFn(k));
         addPowerups(k, {
             onSelect: () => setStartReady(startGame),
-            sceneTransition: () => fadeOut,
+            sceneTransition: () => starting,
         })
     })
+}
+
+async function onStartFn(k) {
+    if (starting) return;
+    starting = true;
+    const allowed = await canStartToday();
+    if (allowed === null) {
+        showHiveClosed(k);
+        starting = false; // they can try again
+        return;
+    }
+    k.destroyAll("hiveClosed");
+    // already has a score today (say, from another tab): their leaderboard instead
+    slideOutLeft(k, () => k.go(allowed ? "game" : "leaderboard"));
+}
+
+// false: already has a score today
+// null: the hive (server) can't be reached
+async function canStartToday() {
+    if (!(await loadLetters())) return null;
+    try {
+        const res = await fetch("/api/start", { method: "POST" });
+        return (await res.json()).allowed;
+    } catch (err) {
+        console.error("couldn't start today's game", err);
+        return null;
+    }
 }
 
 function addStartButton(k, onStart) {
@@ -44,30 +70,18 @@ function addStartButton(k, onStart) {
     return startGame
 }
 
+// the server couldn't be reached, so the game can't start
+function showHiveClosed(k) {
+    k.destroyAll("hiveClosed");
+    addTextBox(k, "The hive can't be reached. Try again soon", 266, colorPallete.red, colorPallete.white, { width: 140 }, [
+        k.outline(2, k.Color.fromHex(colorPallete.white)),
+        "hiveClosed",
+    ]);
+}
+
 // full opacity and clickable
 function setStartReady(startGame) {
     startGame.ready = true;
     startGame.opacity = 1;
     startGame.children[0].opacity = 1;
-}
-
-function slideOutTitle(k, onDone) {
-    const duration = 0.5;
-    const stagger = 0.15;
-    const startDelay = 0.4;
-    const objs = k.get("*").filter((obj) => obj.has("pos") && !obj.is("background"));
-    for (const obj of objs) {
-        // start button leaves last
-        const delay = obj.is("startGame")
-            ? startDelay
-            // left most will be less delay, right will be more
-            : k.clamp(obj.pos.x / k.width(), 0, 1) * stagger;
-        k.wait(delay, () => {
-            const startX = obj.pos.x;
-            // ensure all objs move at same speed
-            const endX = startX - k.width() - obj.width;
-            k.tween(startX, endX, duration, (x) => obj.pos.x = x, k.easings.easeInBack);
-        });
-    }
-    k.wait(duration + startDelay, onDone);
 }

@@ -22,7 +22,7 @@ export function createBag() {
     return bag;
 }
 
-// Fisher-Yates shuffle
+// Fisher-Yates shuffle. the server makes one a day: today's letters
 export function createShuffledBag() {
     const bag = createBag();
     for (let i = bag.length - 1; i > 0; i--) {
@@ -30,4 +30,39 @@ export function createShuffledBag() {
         [bag[i], bag[j]] = [bag[j], bag[i]];
     }
     return bag;
+}
+
+
+// ---- today's letters, in the browser ----
+// (the server imports this file too, but never calls these)
+
+let todayLetters = [];
+
+// the letter for the nth tile of the game ("" if there are no letters)
+export function letterAt(n) {
+    return todayLetters[n] ?? "";
+}
+
+// resolves true once today's letters are in. without them the game can't be played, so the
+// title waits on this. main.js starts it as the page loads; a failed fetch is tried again
+// on the next call
+let lettersLoad = null;
+export function loadLetters() {
+    lettersLoad ??= fetchLetters().then((ok) => {
+        if (!ok) lettersLoad = null; // forget the failure, so the next call tries again
+        return ok;
+    });
+    return lettersLoad;
+}
+
+async function fetchLetters() {
+    try {
+        const res = await fetch("/api/letters");
+        const body = await res.json();
+        todayLetters = Array.isArray(body.letters) ? body.letters : [];
+        return todayLetters.length > 0;
+    } catch (err) {
+        console.error("couldn't load today's letters", err);
+        return false;
+    }
 }

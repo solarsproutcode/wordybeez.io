@@ -1,94 +1,187 @@
 import { colorPallete } from "../config";
-import { addToWord } from "./word";
+import { addToWord, removeFromWord } from "./word";
+import { LETTER_POINTS, loadLetters, letterAt } from "./letters";
+import { addLetter } from "./tile";
 
 // center tile pop
 export const POP_GROW_TIME = 0.2;
 
 // the tiles that fly in
-const FLY_START = POP_GROW_TIME * 0.5; // when the first tile starts (0 = with the center pop)
+export const FLY_START = POP_GROW_TIME * 0.5; // when the first tile starts (0 = with the center pop)
 const FLY_TIME = 0.4; // how long each flight takes
-const FLY_STAGGER = 0.1; // delay between each tile starting
+export const FLY_STAGGER = 0.1; // delay between each tile starting
 
-let tileNum = 0
-let w = 0
-let h = 0
-let centerPos = 0
+// the board. reset at the start of each game (addInitHoneycomb)
+let tileNum = 0; // how many tiles so far: each takes the next of today's letters
+let nextSlot = 1; // the next slot going round the circle
+let afterDiscard = null; // set while waiting for a discard: the next tile click discards instead of spelling
+// a tile's size and the center tile's position, known once the first tile is made
+let w = 0;
+let h = 0;
+let centerPos = null;
 
-let todayLetters = []
-const lettersReady = fetch("/api/letters")
-    .then((res) => res.json())
-    .then(({ letters }) => {
-        todayLetters = letters;
-    })
-    // still draw the hexagons (blank) if the letters can't be loaded
-    .catch((err) => console.error("couldn't load today's letters", err));
+
+// ---- the board's slots ----
+//
+//             16
+//         17      15
+//     18       1      14
+//          6      2
+//      7       0      13
+//          5      3
+//      8       4      12
+//          9      11
+//             10
+//
+// 0 is the center, 1-6 ring 1 clockwise from the top, 7-18 ring 2 anti-clockwise from the left.
+// each slot as [column, row] on the hex grid, so positions and neighbours can be worked out
+const SLOTS = [
+    [0, 0],
+    [0, -1], [1, -1], [1, 0], [0, 1], [-1, 1], [-1, 0],
+    [-2, 1], [-2, 2], [-1, 2], [0, 2], [1, 1], [2, 0],
+    [2, -1], [2, -2], [1, -2], [0, -2], [-1, -1], [-2, 0],
+];
+// one step to each of a tile's 6 neighbours, in [column, row]
+const STEPS = [[0, -1], [1, -1], [1, 0], [0, 1], [-1, 1], [-1, 0]];
+
+// the slot at [column, row], or -1 if that's off the board
+const slotAt = (col, row) => SLOTS.findIndex(([c, r]) => c === col && r === row);
+
+// pixels from the center tile to a slot: columns are 3/4 of a tile apart,
+// and each column to the right sits half a tile lower
+function getTileOffset(k, slot) {
+    const [col, row] = SLOTS[slot];
+    return k.vec2(col * w * 0.75, (row + col / 2) * h);
+}
+
+// the slots between a slot and the center, innermost first. only ring 2's corners have
+// a ring 1 slot exactly halfway in
+function innerSlots(slot) {
+    if (slot === 0) return [];
+    const [col, row] = SLOTS[slot];
+    const half = slotAt(col / 2, row / 2);
+    return half > 0 ? [0, half] : [0];
+}
+
+// moves a center position so the tile's edges land on whole pixels
+function snapToPixels(k, pos) {
+    return k.vec2(
+        Math.round(pos.x - w / 2) + w / 2,
+        Math.round(pos.y - h / 2) + h / 2,
+    );
+}
+
+
+// ---- building the board ----
 
 export async function addInitHoneycomb(k) {
-    // tiles need their letters, so wait for the fetch
-    await lettersReady;
-    centerPos = k.vec2(k.width() / 2, 220)
+    tileNum = 0;
+    nextSlot = 1;
+    afterDiscard = null;
+    await loadLetters(); // already in: the title only starts the game once they are
+    centerPos = k.vec2(k.width() / 2, 220);
     const centerHex = addHexagon(k, centerPos, 0);
+    centerHex.slot = 0;
     k.tween(0, 1, POP_GROW_TIME, (s) => centerHex.scale = k.vec2(s), k.easings.easeOutBack);
 
-    w = centerHex.width
-    h = centerHex.height
-    centerPos = snapToPixels(k, centerPos, w, h);
+    w = centerHex.width;
+    h = centerHex.height;
+    centerPos = snapToPixels(k, centerPos);
     centerHex.pos = centerPos;
     // first 6 tiles
     for (let i = 0; i < 6; i++) {
-       newTile(k)
+        newTile(k, FLY_START + (i + 1) * FLY_STAGGER);
     }
 }
 
-export function newTile(k) {
-    const offset = getTileOffset(k, tileNum, w, h);
-    const endPos = snapToPixels(k, centerPos.add(offset), w, h);
-    const startPos = centerPos.add(offset.unit().scale(k.width()));
+// flies a tile into the next slot going round the circle. if a discard left a hole
+// further in on that line, the tile goes all the way in to fill it instead
+export function newTile(k, delay = FLY_START) {
+    const taken = k.get("hexagon").map((hex) => hex.slot);
+    if (taken.length >= SLOTS.length) return; // the board is full
+    // skip filled slots, unless there's a hole further in on their line
+    while (taken.includes(nextSlot) && innerSlots(nextSlot).every((s) => taken.includes(s))) {
+        stepSlot();
+    }
+    const hole = innerSlots(nextSlot).find((s) => !taken.includes(s));
+    const pathOffset = getTileOffset(k, nextSlot);
+    // the circle only moves on once its own slot is filled
+    const slot = hole ?? nextSlot;
+    if (hole === undefined) stepSlot();
+
+    const endPos = snapToPixels(k, centerPos.add(getTileOffset(k, slot)));
+    // comes in from outside the circle's slot, even when heading further in
+    const startPos = centerPos.add(pathOffset.unit().scale(k.width()));
     const tile = addHexagon(k, startPos);
-    flyIn(k, tile, endPos, FLY_START + (tileNum - 1) * FLY_STAGGER);
+    tile.slot = slot;
+    flyIn(k, tile, endPos, delay);
 }
 
-function getTileDirection(k, w, h) {
-    return {
-        up:        k.vec2(0, -h),
-        upRight:   k.vec2(w * 0.75, -h / 2),
-        downRight: k.vec2(w * 0.75, h / 2),
-        down:      k.vec2(0, h),
-        downLeft:  k.vec2(-w * 0.75, h / 2),
-        upLeft:    k.vec2(-w * 0.75, -h / 2),
-    };
+// moves round the circle; after the last ring 2 slot, loops back to ring 2's first
+function stepSlot() {
+    nextSlot = nextSlot === 18 ? 7 : nextSlot + 1;
 }
 
-// from the center tile, how much to move x / y for index
-function getTileOffset(k, index, w, h) {
-    const dir = getTileDirection(k, w, h);
-
-    // ring 1: the 6 neighbours, clockwise from the top
-    const ring1 = [dir.up, dir.upRight, dir.downRight, dir.down, dir.downLeft, dir.upLeft];
-
-    // ring 2: anti-clockwise from left
-    const ring2 = [
-        dir.upLeft.add(dir.downLeft), // left
-        dir.downLeft.scale(2),
-        dir.downLeft.add(dir.down),
-        dir.down.scale(2), // bottom
-        dir.down.add(dir.downRight),
-        dir.downRight.scale(2),
-        dir.downRight.add(dir.upRight), // right
-        dir.upRight.scale(2),
-        dir.upRight.add(dir.up),
-        dir.up.scale(2), // top
-        dir.up.add(dir.upLeft),
-        dir.upLeft.scale(2),
-    ];
-
-    return [k.vec2(0, 0), ...ring1, ...ring2][index];
+// hidden until delay, then flies to target. landing may trap its neighbours
+function flyIn(k, obj, target, delay) {
+    obj.hidden = true;
+    k.wait(delay, () => {
+        obj.hidden = false;
+        k.tween(obj.pos, target, FLY_TIME, (p) => obj.pos = p, k.easings.easeOutBack)
+            .onEnd(() => updateTrapped(k));
+    });
 }
+
+
+// ---- discarding and trapped tiles ----
+
+// the next tile click discards that tile (if it isn't trapped), then calls onDone
+export function waitForDiscard(onDone) {
+    afterDiscard = onDone;
+}
+
+// shrinks the tile away, the reverse of the center pop
+function discardTile(k, hex) {
+    const done = afterDiscard;
+    afterDiscard = null; // back to spelling
+    k.tween(hex.scale, k.vec2(0), POP_GROW_TIME, (s) => hex.scale = s, k.easings.easeInBack)
+        .onEnd(() => {
+            hex.destroy();
+            updateTrapped(k); // its neighbours may not be trapped anymore
+            done();
+        });
+}
+
+// trapped = all 6 neighbour spots are on the board and have a tile. ring 2 tiles never
+// are: some of their neighbour spots are off the board
+function isTrapped(k, hex) {
+    const taken = k.get("hexagon").map((tile) => tile.slot);
+    const [col, row] = SLOTS[hex.slot];
+    return STEPS.every(([dCol, dRow]) => taken.includes(slotAt(col + dCol, row + dRow)));
+}
+
+// trapped tiles turn red (the hexagon2 sprite) and are worth more
+function updateTrapped(k) {
+    for (const hex of k.get("hexagon")) {
+        const trapped = isTrapped(k, hex);
+        if (hex.trapped === trapped) continue;
+        hex.trapped = trapped;
+        hex.use(k.sprite(trapped ? "hexagon2" : "hexagon"));
+        hex.pointsLabel.text = String(tilePoints(hex));
+    }
+}
+
+// letter's points, trapped tiles are worth 10 more
+export function tilePoints(hex) {
+    return (LETTER_POINTS[hex.letter] ?? 0) + (hex.trapped ? 10 : 0);
+}
+
+
+// ---- one tile ----
 
 function addHexagon(k, pos, scale = 1) {
-    // each tile takes the next letter in today's shuffle
-    const letter = todayLetters[tileNum] ?? "";
-    tileNum++
+    const letter = letterAt(tileNum);
+    tileNum++;
     const hex = k.add([
         k.sprite("hexagon"),
         k.pos(pos),
@@ -97,62 +190,39 @@ function addHexagon(k, pos, scale = 1) {
         k.opacity(0.70),
         k.area(),
         "hexagon",
-        { letter, clicked: false },
+        { letter, clicked: false, trapped: false },
     ]);
-    const label = addLetter(k, hex, letter, colorPallete.darkBrown);
+    // hexagon-shaped hitbox, so a click on a corner doesn't also hit the neighbour
+    const hw = hex.width / 2;
+    const hh = hex.height / 2;
+    hex.area.shape = new k.Polygon([
+        k.vec2(-hw / 2, -hh), k.vec2(hw / 2, -hh), k.vec2(hw, 0),
+        k.vec2(hw / 2, hh), k.vec2(-hw / 2, hh), k.vec2(-hw, 0),
+    ]);
+    addLetter(k, hex, letter);
+    // small point value in the lower right corner, right-anchored so two digits fit
+    hex.pointsLabel = hex.add([
+        k.text(String(tilePoints(hex)), { size: 8, font: "yoster" }),
+        k.pos(9, 8),
+        k.anchor("right"),
+        k.color(colorPallete.lightYellow),
+    ]);
 
     hex.onClick(() => {
-        if (hex.clicked) return;
+        if (afterDiscard) {
+            if (!isTrapped(k, hex)) discardTile(k, hex);
+            return;
+        }
+        // clicking a selected tile again deselects it
+        if (hex.clicked) {
+            removeFromWord(k, hex);
+            return;
+        }
         hex.clicked = true;
         k.tween(hex.opacity, 1, 0.1, (p) => hex.opacity = p, k.easings.easeOutBack);
         k.tween(k.vec2(1.2), k.vec2(1), 0.3, (s) => hex.scale = s, k.easings.easeOutElastic);
         addToWord(k, hex);
-    })
+    });
 
     return hex;
-}
-
-export function addLetter(k, hex, letter, color) {
-    // fake outline: copies of the letter shifted 1 pixel each way
-    const outlines = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([dx, dy]) => ({
-        shift: k.vec2(dx, dy),
-        obj: addLetterText(k, hex, letter, colorPallete.lightYellow),
-    }));
-
-    const label = addLetterText(k, hex, letter, color);
-    // push label to relative center depending on letter w/h
-    const spareX = (hex.width - label.width) / 2;
-    const spareY = (hex.height - label.height) / 2;
-    label.pos = k.vec2(Math.floor(spareX) - spareX, Math.ceil(spareY) - spareY);
-    for (const { shift, obj } of outlines) {
-        obj.pos = label.pos.add(shift);
-    }
-    return label
-}
-
-// one plain copy of the letter, used for both the outline copies and the real letter
-function addLetterText(k, hex, letter, color) {
-    return hex.add([
-        k.text(letter, { size: 16, font: "yoster" }),
-        k.pos(0, 0),
-        k.anchor("center"),
-        k.color(color),
-    ]);
-}
-
-// moves a center position so the sprite's edges land on whole pixels
-function snapToPixels(k, pos, w, h) {
-    return k.vec2(
-        Math.round(pos.x - w / 2) + w / 2,
-        Math.round(pos.y - h / 2) + h / 2,
-    );
-}
-
-function flyIn(k, obj, target, delay) {
-    // hidden while waiting
-    obj.hidden = true;
-    k.wait(delay, () => {
-        obj.hidden = false;
-        k.tween(obj.pos, target, FLY_TIME, (p) => obj.pos = p, k.easings.easeOutBack);
-    });
 }

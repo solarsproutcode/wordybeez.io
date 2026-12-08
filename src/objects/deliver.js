@@ -1,8 +1,8 @@
 import { colorPallete } from "../config";
 import { addTextBox, flyBee } from "../helpers";
-import { LETTER_POINTS } from "./letters";
-import { increaseScore } from "./score";
-import { increaseLevel, discardTiles } from "../scenes/game";
+import { tilePoints } from "./hexagons";
+import { increaseScore, recordWord } from "./score";
+import { endRound } from "../scenes/game";
 
 const TALLY_STAGGER = 0.25; // delay between each letter being counted
 const BEE_LEAD_IN = 0.3; // time for the bee to fly in
@@ -16,14 +16,20 @@ export function addDeliverButton(k, wordHexes) {
     deliver.onClick(() => {
         if (deliver.delivered) return; // only deliver once
         deliver.delivered = true;
-        k.destroyAll("oops");
+        k.destroyAll("timer"); // stop the round's countdown
+        // remember the word as it looks now (trapped tiles included) for the best word board
+        recordWord(
+            wordHexes.map((hex) => ({ letter: hex.letter, trapped: hex.sourceHex.trapped })),
+            wordHexes.reduce((sum, hex) => sum + tilePoints(hex.sourceHex), 0),
+        );
         deliver.tween(k.vec2(1.2, 0.8), k.vec2(1), 0.3, (s) => deliver.scale = s, k.easings.easeOutElastic);
         // disappear once done
         deliver.wait(0.3, () => deliver.destroy());
         tallyScore(k, wordHexes)
-        k.wait(BEE_LEAD_IN + (wordHexes.length - 1) * TALLY_STAGGER + 0.6, () => slideOutWord(k, wordHexes));
-        discardTiles(k);
-        increaseLevel(k);
+        k.wait(BEE_LEAD_IN + (wordHexes.length - 1) * TALLY_STAGGER + 0.6, () => {
+            slideOutWord(k, wordHexes);
+            endRound(k);
+        });
     });
     return deliver
 }
@@ -41,7 +47,7 @@ function tallyScore(k, wordHexes) {
 
     wordHexes.forEach((hex, i) => {
         k.wait(BEE_LEAD_IN + i * TALLY_STAGGER, () => {
-            const points = LETTER_POINTS[hex.letter];
+            const points = tilePoints(hex.sourceHex);
             addPlusPoints(k, hex, points);
             increaseScore(k, points);
 

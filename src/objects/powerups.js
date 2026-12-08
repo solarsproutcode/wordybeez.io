@@ -14,7 +14,7 @@ const powerups = {
             },
             3: {
                 title: "Double Dip",
-                description: "Allow two words combined score for one level"
+                description: "Allow two words combined score for one round"
             },
             4: {
                 title: "Comb Over",
@@ -32,7 +32,7 @@ const powerups = {
             },
             2: {
                 title: "Pollinate",
-                description: "Duplicate three letters for one level"
+                description: "Duplicate three letters for one round"
             },
             3: {
                 title: "Nectar of the Gods",
@@ -40,7 +40,7 @@ const powerups = {
             },
             4: {
                 title: "Drunk on Nectar",
-                description: "Choose two additional starting tiles, but have only 15 seconds per level"
+                description: "Choose two additional starting tiles, but have only 15 seconds per round"
             }
         }
     },
@@ -68,6 +68,11 @@ const powerups = {
         }
     },
 }
+// every powerup's name, which is also its sprite's name
+export const POWERUP_NAMES = Object.keys(powerups);
+
+// the powerup picked on the title screen shown on the leaderboard
+export let chosenPowerup = null;
 let dailyPotAvailable = false;
 fetch("/api/powerup")
     .then((res) => res.json())
@@ -117,8 +122,9 @@ export function addPowerups(k, { onSelect = () => {}, sceneTransition = () => fa
             // this powerup needs to stop bobbing
             setBobbing(k, item, false);
             selectedItem = item;
+            chosenPowerup = { name, title: text.title, description: text.description };
             addHighlight(k, item);
-            const title = addTextBox(k, text.title, 180, colorPallete.lightYellow, colorPallete.darkBrown, { size: 16 }, ["selected"]);
+            const title = addTextBox(k, text.title, 180, colorPallete.lightYellow, colorPallete.darkBrown, { size: 16, width: 100 }, ["selected"]);
             // wrap description text
             const description = addTextBox(k, text.description, 0, colorPallete.lightYellow, colorPallete.darkBrown, { width: 100 }, ["selected"])
             // description is always 4 pixels below title

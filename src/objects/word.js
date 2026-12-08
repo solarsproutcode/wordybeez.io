@@ -1,6 +1,9 @@
 import { colorPallete } from "../config";
-import { addLetter, POP_GROW_TIME } from "./hexagons";
+import { POP_GROW_TIME } from "./hexagons";
+import { addLetter } from "./tile";
 import { addDeliverButton } from "./deliver";
+import { isWordUsed } from "./score";
+import { addTextBox } from "../helpers";
 
 const WORD_Y = 120;
 const WORD_MARGIN = 4; // space kept free at each screen edge
@@ -17,19 +20,18 @@ export function addToWord(k, sourceHex) {
         "wordHex",
         { letter, sourceHex }, 
     ]);
-    addLetter(k, newHex, letter, colorPallete.darkBrown);
+    addLetter(k, newHex, letter);
     wordHexes.push(newHex);
     arrangeWord(k, newHex);
     checkWord(k);
 }
 
-// removes the last letter, lets honeycomb tile be clicked again
-export function removeLastLetter(k) {
-    const last = wordHexes.pop();
-    if (!last) return; // word is already empty
-    last.destroy();
+// removes the letter from the word and deselects the tile
+export function removeFromWord(k, source) {
+    const i = wordHexes.findIndex((hex) => hex.sourceHex === source);
+    if (i === -1) return; // tile isn't in the word
+    wordHexes.splice(i, 1)[0].destroy();
 
-    const source = last.sourceHex;
     source.clicked = false;
     k.tween(source.opacity, 0.70, 0.1, (p) => source.opacity = p, k.easings.easeOutQuad);
 
@@ -43,6 +45,7 @@ async function checkWord(k) {
     const word = getWord();
     if (word.length === 0) {
         k.destroyAll("deliver");
+        k.destroyAll("usedWord");
         return;
     }
 
@@ -50,7 +53,16 @@ async function checkWord(k) {
     const { valid } = await res.json();
     // check if answer is still relevant
     if (word !== getWord()) return;
-    if (!valid) {
+    // a real word delivered in an earlier round can't be delivered again
+    const used = valid && isWordUsed(word);
+    if (!used) k.destroyAll("usedWord");
+    if (used) {
+        k.destroyAll("deliver");
+        // in the deliver button's spot, popping in once while the word stays used
+        if (k.get("usedWord").length === 0) {
+            addTextBox(k, "Already delivered", 70, colorPallete.lightYellow, colorPallete.darkBrown, {}, ["usedWord"]);
+        }
+    } else if (!valid) {
         k.destroyAll("deliver");
     } else if (k.get("deliver").length === 0) {
         // only pop in if it isn't already showing from the last word

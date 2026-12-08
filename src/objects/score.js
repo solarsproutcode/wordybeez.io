@@ -5,6 +5,23 @@ let score = 0;
 let shownScore = 0; // the number currently on screen, catches up to  actual score
 let scoreBox = null;
 let countTween = null;
+let bestWord = { points: 0, tiles: [] };
+const words = [];
+
+export function recordWord(tiles, points) {
+    words.push({ points, tiles });
+    if (points > bestWord.points) bestWord = { points, tiles };
+}
+
+// was this word delivered in an earlier round
+export function isWordUsed(word) {
+    return words.some((w) => w.tiles.map((t) => t.letter).join("") === word);
+}
+
+// sent to the leaderboard
+export function getResult() {
+    return { points: score, word: bestWord, words };
+}
 
 export function increaseScore(k, add) {
     score = score + add
