@@ -1,38 +1,58 @@
 import { colorPallete } from "../config";
-import { addTextBox, flyBee, squash } from "../helpers";
+import { addScroll, flyBee, squash } from "../helpers";
 import { tilePoints } from "./hexagons";
 import { increaseScore, recordWord } from "./score";
-import { slideOutWord } from "./word";
+import { slideOutWord, lockWord } from "./word";
+import { deliverEndsRound } from "./usePowerup";
+import { isPopupOpen } from "./popup";
 import { endRound } from "../scenes/game";
 
 const TALLY_STAGGER = 0.25; // delay between each letter being counted
 const BEE_LEAD_IN = 0.3; // time for the bee to fly in
 
 export function addDeliverButton(k, wordHexes) {
-    const deliver = addTextBox(k, "Deliver to Queen", 70, colorPallete.red, colorPallete.white, { size: 16 }, [
+    const deliver = addScroll(k, "Deliver to Queen", 70, { size: 16, font: "bitmgothic" }, [
         k.area(),
-        k.outline(2, k.Color.fromHex(colorPallete.white)),
-        "deliver"
-    ])
+        "deliver",
+        { wordHexes }, // for deliverOnTimeUp
+    ]);
     deliver.onClick(() => {
-        if (deliver.delivered) return; // only deliver once
-        deliver.delivered = true;
-        k.destroyAll("timer"); // stop the round's countdown
-        // remember the word as it looks now (trapped tiles included) for the best word board
-        recordWord(
-            wordHexes.map((hex) => ({ letter: hex.letter, trapped: hex.sourceHex.trapped })),
-            wordHexes.reduce((sum, hex) => sum + tilePoints(hex.sourceHex), 0),
-        );
-        squash(k, deliver);
-        // disappear once done
-        deliver.wait(0.3, () => deliver.destroy());
-        tallyScore(k, wordHexes)
-        k.wait(BEE_LEAD_IN + (wordHexes.length - 1) * TALLY_STAGGER + 0.6, () => {
-            slideOutWord(k);
-            endRound(k);
-        });
+        if (!isPopupOpen(k)) deliverWord(k, deliver, wordHexes);
     });
     return deliver
+}
+
+// time ran out: a word ready to deliver (its button is showing) is delivered anyway, and the
+// round ends once it's counted. false if there's no such word
+export function deliverOnTimeUp(k) {
+    const deliver = k.get("deliver")[0];
+    if (!deliver || deliver.delivered) return false;
+    deliverWord(k, deliver, deliver.wordHexes, true);
+    return true;
+}
+
+// counts the word: locks it, the bee tallies its points, it slides out, and the round ends (unless
+// Double Dip keeps it going for a second word. not when time's up: the round's over either way)
+function deliverWord(k, deliver, wordHexes, timeUp = false) {
+    if (deliver.delivered) return; // only deliver once
+    deliver.delivered = true;
+    lockWord(k);
+    // Double Dip's first word doesn't end the round, so its countdown keeps going
+    const endsRound = deliverEndsRound(k) || timeUp;
+    if (endsRound) k.destroyAll("countdown");
+    // remember the word as it looks now (trapped tiles included) for the best word board
+    recordWord(
+        wordHexes.map((hex) => ({ letter: hex.letter, trapped: hex.sourceHex.trapped })),
+        wordHexes.reduce((sum, hex) => sum + tilePoints(hex.sourceHex), 0),
+    );
+    squash(k, deliver);
+    // disappear once done
+    deliver.wait(0.3, () => deliver.destroy());
+    tallyScore(k, wordHexes)
+    k.wait(BEE_LEAD_IN + (wordHexes.length - 1) * TALLY_STAGGER + 0.6, () => {
+        slideOutWord(k);
+        if (endsRound) endRound(k);
+    });
 }
 
 function tallyScore(k, wordHexes) {

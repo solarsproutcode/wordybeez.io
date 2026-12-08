@@ -1,5 +1,6 @@
 import { colorPallete } from "../config";
 import { flyBee } from "../helpers";
+import { chosenPowerup } from "../objects/powerups";
 
 export function addBackground(k) {
     k.destroyAll("background");
@@ -49,11 +50,12 @@ function addBee(k) {
     return b
 }
 
-// flies hop i of the path, then the next. loops while on the title screen
+// flies hop i of the path, then the next. loops on the title screen until a powerup is chosen
 function flyBeePath(k, b, i) {
     if (i === BEE_PATH.length) {
-        // finished the path (off the right edge): once we've left the title, the bee is done
-        if (k.getSceneName() !== "title") return b.destroy();
+        // finished the path (off the right edge): once a powerup's chosen or we've left the title,
+        // the bee is done
+        if (chosenPowerup || k.getSceneName() !== "title") return b.destroy();
         b.pos = k.vec2(...BEE_START);
         i = 0;
     }

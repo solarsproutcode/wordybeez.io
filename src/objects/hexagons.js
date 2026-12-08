@@ -1,7 +1,9 @@
 import { colorPallete } from "../config";
-import { addToWord, removeFromWord } from "./word";
+import { addToWord, removeFromWord, countInWord, isWordLocked } from "./word";
 import { LETTER_POINTS, loadLetters, letterAt } from "./letters";
 import { addLetter } from "./tile";
+import { isLetterPickerOpen } from "./letterPicker";
+import { isPopupOpen } from "./popup";
 
 // center tile pop
 export const POP_GROW_TIME = 0.2;
@@ -16,7 +18,7 @@ export const FLY_STAGGER = 0.1; // delay between each tile starting
 // the board. reset at the start of each game (addInitHoneycomb)
 let tileNum = 0; // how many tiles so far: each takes the next of today's letters
 let nextSlot = 1; // the next slot going round the circle
-let afterDiscard = null; // set while waiting for a discard: the next tile click discards instead of spelling
+let onTilePick = null; // set while waiting for a tile pick (a discard, or a powerup's): the next tile click goes to it
 // a tile's size and the center tile's position, known once the first tile is made
 let w = 0;
 let h = 0;
@@ -76,10 +78,11 @@ function snapToPixels(k, pos) {
 
 // ---- building the board ----
 
-export async function addInitHoneycomb(k) {
+// extraTiles: more starting tiles than the usual 6 (Nectar of the Gods, Drunk on Nectar)
+export async function addInitHoneycomb(k, extraTiles = 0) {
     tileNum = 0;
     nextSlot = 1;
-    afterDiscard = null;
+    onTilePick = null;
     await loadLetters(); // already in: the title only starts the game once they are
     centerPos = k.vec2(k.width() / 2, 220);
     const centerHex = addHexagon(k, centerPos, 0);
@@ -90,8 +93,8 @@ export async function addInitHoneycomb(k) {
     h = centerHex.height;
     centerPos = snapToPixels(k, centerPos);
     centerHex.pos = centerPos;
-    // first 6 tiles
-    for (let i = 0; i < 6; i++) {
+    // first 6 tiles, plus any extra
+    for (let i = 0; i < 6 + extraTiles; i++) {
         newTile(k, FLY_START + (i + 1) * FLY_STAGGER);
     }
 }
@@ -135,24 +138,44 @@ function flyIn(k, obj, target, delay) {
 }
 
 
-// ---- discarding and trapped tiles ----
+// ---- picking a tile ----
 
-// the next tile click discards that tile (if it isn't trapped), then calls onDone
-export function waitForDiscard(onDone) {
-    afterDiscard = onDone;
+// the next tile click goes to onPick(hex) instead of spelling. onPick returns true to take that
+// tile, or false to refuse it and keep waiting
+export function pickTile(onPick) {
+    onTilePick = onPick;
+}
+
+export function isPicking() {
+    return onTilePick !== null;
+}
+
+// stops waiting for a pick, e.g. when the round ends before one was made
+export function cancelPick() {
+    onTilePick = null;
+}
+
+// the next tile clicked that isn't trapped is discarded, then onDone is called
+export function waitForDiscard(k, onDone) {
+    pickTile((hex) => {
+        if (isTrapped(k, hex)) return false;
+        discardTile(k, hex, onDone);
+        return true;
+    });
 }
 
 // shrinks the tile away, the reverse of the center pop
-function discardTile(k, hex) {
-    const done = afterDiscard;
-    afterDiscard = null; // back to spelling
+function discardTile(k, hex, onDone) {
     k.tween(hex.scale, k.vec2(0), POP_GROW_TIME, (s) => hex.scale = s, k.easings.easeInBack)
         .onEnd(() => {
             hex.destroy();
             updateTrapped(k); // its neighbours may not be trapped anymore
-            done();
+            onDone();
         });
 }
+
+
+// ---- trapped tiles ----
 
 // trapped = all 6 neighbour spots are on the board and have a tile. ring 2 tiles never
 // are: some of their neighbour spots are off the board
@@ -191,7 +214,7 @@ function addHexagon(k, pos, scale = 1) {
         k.opacity(TILE_OPACITY),
         k.area(),
         "hexagon",
-        { letter, clicked: false, trapped: false },
+        { letter, clicked: false, trapped: false, pollinated: false },
     ]);
     // hexagon-shaped hitbox, so a click on a corner doesn't also hit the neighbour
     const hw = hex.width / 2;
@@ -210,12 +233,18 @@ function addHexagon(k, pos, scale = 1) {
     ]);
 
     hex.onClick(() => {
-        if (afterDiscard) {
-            if (!isTrapped(k, hex)) discardTile(k, hex);
+        if (isLetterPickerOpen(k) || isPopupOpen(k)) return; // something's open over the board
+        if (onTilePick) {
+            const pick = onTilePick;
+            onTilePick = null;
+            if (!pick(hex)) onTilePick = pick; // refused: keep waiting
             return;
         }
-        // clicking a selected tile again deselects it
-        if (hex.clicked) {
+        if (isWordLocked()) return; // the last word is still being counted
+        // clicking a selected tile again deselects it. a pollinated tile can go in the word
+        // twice first
+        const canAddAgain = hex.pollinated && countInWord(hex) < 2;
+        if (hex.clicked && !canAddAgain) {
             removeFromWord(k, hex);
             return;
         }
@@ -226,6 +255,36 @@ function addHexagon(k, pos, scale = 1) {
     });
 
     return hex;
+}
+
+// ---- powerups on a tile ----
+
+// Pollinate: the tile can be used twice in a word this round, marked "x2" in its top left
+export function pollinate(k, hex) {
+    hex.pollinated = true;
+    hex.add([
+        k.text("x2", { size: 8, font: "yoster" }),
+        k.pos(-9, -8),
+        k.anchor("left"),
+        k.color(colorPallete.lightYellow),
+        "pollen",
+    ]);
+}
+
+// the round's over: pollinated tiles go back to one use
+export function clearPollinated(k) {
+    for (const hex of k.get("hexagon")) {
+        hex.pollinated = false;
+        for (const mark of hex.get("pollen")) mark.destroy();
+    }
+}
+
+// Full Bloom: the tile's letter (and its points) change for the rest of the game
+export function changeLetter(k, hex, letter) {
+    hex.letter = letter;
+    for (const text of hex.get("letter")) text.destroy();
+    addLetter(k, hex, letter);
+    hex.pointsLabel.text = String(tilePoints(hex));
 }
 
 // back to unselected (no longer in the word): faded again

@@ -1,24 +1,34 @@
 import { colorPallete } from "../config";
-import { addRedTag } from "../helpers";
+import { addRedTag, addTextBox, addHoneyButton } from "../helpers";
 import { addWordTiles } from "./tile";
+import { defineWord } from "./dictionary";
 
-// the leaderboard's popups: a word's points and definition, or the powerup someone picked.
+// popups: on the leaderboard, a word's points and definition or the powerup someone picked; in
+// the game, today's rule (rule.js fills it in).
 // each shades the screen with a box in the middle. tap anywhere to close
 
 const POPUP_W = 150;
 const DEF_SIZE = 8; // definition and powerup description text
 const POWERUP_POPUP_H = 110; // powerup popup's height, so the powerup behind the text is big
 const POPUP_FADE = 0.25; // the powerup behind the popup's text, faded so the text reads
+const BUTTON_H = 22; // room for a button along the popup's bottom
 
 // while a popup is up, the shelves ignore presses and scrolling
 export function isPopupOpen(k) {
     return k.get("popup").length > 0;
 }
 
-// the tapped word, big, with its points and definition
-export function showDefinition(k, word) {
-    if (word.tiles.length === 0) return;
-    const text = definitionText(word);
+let lookingUp = false; // a word's definition is on its way, so another tap doesn't open a second
+
+// the tapped word, big, with its points and definition. the definition is looked up now (see
+// dictionary.js), so the popup opens once it's in. powerupId: the powerup its player picked
+export async function showDefinition(k, word, powerupId) {
+    if (word.tiles.length === 0 || lookingUp) return;
+    lookingUp = true;
+    const definition = await defineWord(word.tiles.map((t) => t.letter).join(""), powerupId);
+    lookingUp = false;
+    if (isPopupOpen(k)) return; // something else opened meanwhile
+    const text = definitionText(definition);
     const popupH = 50 + textHeight(k, text) + 8;
     openPopup(k, popupH, (popup, top) => {
         // full size tiles zigzag over ~38px, so center them far enough down to clear the top edge
@@ -30,17 +40,19 @@ export function showDefinition(k, word) {
     });
 }
 
-// the powerup they picked: big and faded behind, with its name and ability on top of it
-export function showPowerup(k, { name, title, description }) {
+// the powerup they picked: big and faded behind, with its name and ability on top of it.
+// button (optional): { label, onPress }, along the bottom. onPress null greys it out
+export function showPowerup(k, { name, title, description }, button = null) {
     const text = description || "";
-    const heading = { text: title || name, size: 12, font: "yoster", align: "center", width: POPUP_W - 12 };
+    const heading = { text: title || name, size: 12, font: "bitmgothic", align: "center", width: POPUP_W - 12 };
     const headingH = k.formatText(heading).height;
     const pad = 6;
     const gap = 4;
     const textH = headingH + gap + textHeight(k, text);
-    // tall enough for the powerup to be big, or for the text if that's taller
-    const popupH = Math.max(POWERUP_POPUP_H, textH + pad * 2);
-    openPopup(k, popupH, (popup, top) => {
+    const buttonH = button ? BUTTON_H : 0;
+    // tall enough for the powerup to be big, or for the text (and button) if that's taller
+    const popupH = Math.max(POWERUP_POPUP_H, textH + buttonH + pad * 2);
+    const close = openPopup(k, popupH, (popup, top) => {
         const sprite = k.getSprite(name)?.data;
         if (sprite) {
             // as big as fits inside the box's outline
@@ -54,20 +66,37 @@ export function showPowerup(k, { name, title, description }) {
             ]);
         }
         // the name (wraps for long ones like "Nectar of the Gods") and ability, centered on it
-        const textTop = top + (popupH - textH) / 2;
+        // (above the button, if there is one)
+        const textTop = top + (popupH - buttonH - textH) / 2;
         popup.add([
             k.text(heading.text, heading),
             k.pos(0, textTop),
             k.anchor("top"),
-            k.color(colorPallete.darkBrown),
+            k.color(colorPallete.brown),
         ]);
         addPopupText(k, popup, text, textTop + headingH + gap);
+        if (button) addPopupButton(k, popup, top + popupH - pad - BUTTON_H / 2, button, () => close());
+    });
+}
+
+// a honey colored button in the popup's lower right that closes it, then calls onPress. greyed out
+// (and does nothing) if onPress is null
+function addPopupButton(k, popup, y, { label, onPress }, close) {
+    const button = onPress
+        ? addHoneyButton(k, label, y, { pop: false, x: 0, parent: popup, extraComps: ["popupButton"] })
+        : addTextBox(k, label, y, colorPallete.hazel, colorPallete.white, { font: "bitmgothic" }, [], 1, 0, popup);
+    // its right edge 6px in from the popup's (addTextBox has sized it by now)
+    button.pos.x = POPUP_W / 2 - 6 - button.width / 2;
+    if (!onPress) return;
+    button.onClick(() => {
+        close();
+        onPress();
     });
 }
 
 // shades the screen and pops a box in the middle. fill(popup, top) adds its contents, placed
-// around the popup's center (top is its top edge)
-function openPopup(k, popupH, fill) {
+// around the popup's center (top is its top edge). returns a function that closes it
+export function openPopup(k, popupH, fill) {
     const shade = k.add([
         k.rect(k.width(), k.height()),
         k.color(colorPallete.darkBrown),
@@ -94,12 +123,17 @@ function openPopup(k, popupH, fill) {
     // after that one is released
     let ready = false;
     const release = k.onMouseRelease(() => ready = true);
-    shade.onClick(() => {
-        if (!ready) return;
+    const close = () => {
         release.cancel();
         shade.destroy();
         popup.destroy();
+    };
+    shade.onClick(() => {
+        // a press on one of the popup's buttons is the button's, not the shade's
+        if (!ready || popup.get("popupButton").some((button) => button.isHovering())) return;
+        close();
     });
+    return close;
 }
 
 // wrapped popup text, size and width shared by both popups
@@ -115,8 +149,9 @@ function textHeight(k, text) {
     return k.formatText({ text, size: DEF_SIZE, font: "yoster", width: POPUP_W - 12 }).height;
 }
 
-// "noun: a sweet fluid made by bees..."
-function definitionText(word) {
-    const def = word.definition;
-    return def ? `${def.partOfSpeech}: ${def.text}` : "No definition found";
+// "noun: a sweet fluid made by bees...". a Stik tu et or Comb Over word shows the real word it
+// counted as first, then that word's definition
+function definitionText(def) {
+    const meaning = def?.text ? `${def.partOfSpeech}: ${def.text}` : "No definition found";
+    return def?.countsAs ? `Counts as "${def.countsAs.toUpperCase()}"\n${meaning}` : meaning;
 }

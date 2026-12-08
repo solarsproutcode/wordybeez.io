@@ -2,7 +2,7 @@ import { colorPallete } from "../config";
 import { addTextBox, addRedTag, squash } from "../helpers";
 import { addWordTiles } from "./tile";
 import { isPopupOpen, showDefinition, showPowerup } from "./popup";
-import { POWERUP_NAMES } from "./powerups";
+import { POWERUP_NAMES, powerupById } from "./powerups";
 
 // the leaderboard cupboard's three shelves:
 //   top: your score
@@ -63,8 +63,8 @@ export function addShelves(k, root, points, word, me, cupboardY) {
         wordsLeft,
     });
     const wordShelf = addShelf(k, root, titles[1], word, shelf(SHELVES.word), {
-        getPoints: (entry) => entry.word.points,
-        getWords: (entry) => [entry.word],
+        getPoints: (entry) => bestWord(entry).points,
+        getWords: (entry) => [bestWord(entry)],
         wordsLeft,
     });
     // its buttons jump those shelves back to your entry
@@ -79,9 +79,13 @@ function addShelf(k, root, title, board, [shelfTop, shelfBottom], { getPoints, g
     // the shown entry's powerup and words, rebuilt on each change of place
     let card = null;
 
-    // the shelf's title hangs at the cupboard's left edge
+    // the shelf's title hangs at the cupboard's left edge. tapping it goes back to #1
     const titleTag = addHangingTag(k, root, title, shelfTop);
     titleTag.pos.x = TAG_X + titleTag.width / 2;
+    titleTag.use(k.area());
+    titleTag.onClick(() => {
+        if (!isPopupOpen(k) && board.top.length > 0) showPlace(0);
+    });
     // the board stands on the plank, like the item, with arrows either side
     const height = shelfBottom - shelfTop;
     const boardTop = height + ITEM_SINK - BOARD_H;
@@ -103,7 +107,7 @@ function addShelf(k, root, title, board, [shelfTop, shelfBottom], { getPoints, g
         // the words use the back wall from its top down to just above the board's points tag,
         // which pokes up over the board's top edge
         const wordsBottom = boardTop - placeBoard.pointsTag.overhang - 2;
-        addWordStepper(k, card, getWords(entry), wordsLeft, BOX_W - 2, WALL_TOP, wordsBottom);
+        addWordStepper(k, card, getWords(entry), entry.powerup, wordsLeft, BOX_W - 2, WALL_TOP, wordsBottom);
         if (slideFrom) {
             k.tween(BOX_X + slideFrom, BOX_X, SLIDE_TIME, (x) => card.pos.x = x, k.easings.easeOutQuad);
         }
@@ -116,17 +120,20 @@ function addShelf(k, root, title, board, [shelfTop, shelfBottom], { getPoints, g
     };
     build();
 
-    // back to your own entry (from your score's button), with a hop of the board to draw the eye.
-    // false if you're not in this board's top 100
-    const showMe = () => {
-        if (myIndex === -1) return false;
-        if (myIndex !== index) {
-            const dir = Math.sign(myIndex - index);
-            index = myIndex;
+    // jumps to a place (sliding in from its side), with a hop of the board to draw the eye
+    const showPlace = (place) => {
+        if (place !== index) {
+            const dir = Math.sign(place - index);
+            index = place;
             build(dir * PLACE_SLIDE);
         }
         const y = shelfTop + boardTop;
         k.tween(y - 5, y, 0.4, (v) => placeBoard.pos.y = v, k.easings.easeOutBounce);
+    };
+    // back to your own entry (from your score's button). false if you're not in this board's top 100
+    const showMe = () => {
+        if (myIndex === -1) return false;
+        showPlace(myIndex);
         return true;
     };
     return { showMe, canShowMe: myIndex !== -1 };
@@ -136,11 +143,13 @@ function addShelf(k, root, title, board, [shelfTop, shelfBottom], { getPoints, g
 function addYourScore(k, root, me, { points, word, pointsShelf, wordShelf }, [shelfTop, shelfBottom]) {
     const height = shelfBottom - shelfTop;
     const card = root.add([k.pos(BOX_X, shelfTop)]);
-    // a light board fixed on the back wall at the top right
-    const addWallBoard = (text, size) => {
-        const board = addTextBox(k, text, 0, colorPallete.lightYellow, colorPallete.darkBrown, { size }, [
-            k.outline(1, k.Color.fromHex(colorPallete.brown)),
-        ], 1, 0, card);
+    // a board fixed on the back wall at the top right: light, or red with white letters
+    const addWallBoard = (text, size, red = false) => {
+        const board = red
+            ? addRedTag(k, card, text, size)
+            : addTextBox(k, text, 0, colorPallete.lightYellow, colorPallete.darkBrown, { size }, [
+                k.outline(1, k.Color.fromHex(colorPallete.brown)),
+            ], 1, 0, card);
         board.pos = k.vec2(BOX_W - 2 - board.width / 2, WALL_TOP + board.height / 2);
         return board;
     };
@@ -149,11 +158,14 @@ function addYourScore(k, root, me, { points, word, pointsShelf, wordShelf }, [sh
         return;
     }
 
-    // your name, a red tag fixed flat on the back wall at the top left (it doesn't swing)
-    const nameTag = addRedTag(k, card, me.name, 8);
+    // your name, honey colored like the Share button (in the usual font), fixed flat on the back
+    // wall at the top left (it doesn't swing)
+    const nameTag = addTextBox(k, me.name, 0, colorPallete.yellow, colorPallete.brown, { size: 8 }, [
+        k.outline(1, k.Color.fromHex(colorPallete.brown)),
+    ], 1, 0, card);
     nameTag.pos = k.vec2(2 + nameTag.width / 2, WALL_TOP + nameTag.height / 2);
     // your total, the headline, with the jump buttons under it
-    const totalBoard = addWallBoard(`${me.points} pts`, 12);
+    const totalBoard = addWallBoard(`${me.points} pts`, 12, true);
     const buttonsBottom = addJumpButtons(k, card, WALL_TOP + totalBoard.height + 3, [
         ["Best Word", word, wordShelf],
         ["Most Points", points, pointsShelf],
@@ -163,7 +175,7 @@ function addYourScore(k, root, me, { points, word, pointsShelf, wordShelf }, [sh
     const item = addItem(k, card, me, height);
     // all your words, your best first, between the item and the right wall, under the buttons
     const wordsLeft = (item ? ITEM_X + item.width * ITEM_SCALE / 2 : 0) + WORDS_LEFT;
-    addWordStepper(k, card, bestFirst(me.words), wordsLeft, BOX_W - 2, buttonsBottom + 2, height + ITEM_SINK);
+    addWordStepper(k, card, bestFirst(me.words), me.powerup, wordsLeft, BOX_W - 2, buttonsBottom + 2, height + ITEM_SINK);
 }
 
 // a row of small buttons shows your place on a shelf below
@@ -173,10 +185,12 @@ function addJumpButtons(k, card, top, buttons) {
     let right = BOX_W - 2;
     let bottom = top;
     for (const [title, board, shelf] of buttons) {
-        const button = addRedTag(k, card, `${title}\n${place(board)}`, JUMP_SIZE, [
+        // light with dark brown letters
+        const button = addTextBox(k, `${title}\n${place(board)}`, 0, colorPallete.lightYellow, colorPallete.darkBrown, { size: JUMP_SIZE }, [
+            k.outline(1, k.Color.fromHex(colorPallete.brown)),
             k.area(),
             k.opacity(shelf.canShowMe ? 1 : 0.5), // dimmed when you're not in its top 100
-        ]);
+        ], 1, 0, card);
         // snug, so the row stays clear of a tall powerup below at the left
         button.width = button.children[0].width + 4;
         button.pos = k.vec2(right - button.width / 2, top + button.height / 2);
@@ -198,6 +212,11 @@ function placeLabel(place) {
 // highest scoring first, without reordering the saved list
 function bestFirst(words) {
     return [...(words ?? [])].sort((a, b) => b.points - a.points);
+}
+
+// an entry's highest scoring word (the best word board is ranked by it)
+function bestWord(entry) {
+    return bestFirst(entry.words)[0] ?? { points: 0, tiles: [] };
 }
 
 
@@ -272,8 +291,8 @@ function addPointsTag(k, board) {
 // the words one at a time between left and right
 // with small arrows at either side to step to the next / previous
 // up to WORD_TILE_SCALE
-// clicking the word shows its points and definition
-function addWordStepper(k, card, words, left, right, top, bottom) {
+// clicking the word shows its points and definition (powerupId: the powerup its player picked)
+function addWordStepper(k, card, words, powerupId, left, right, top, bottom) {
     const { height: h } = k.getSprite("hexagon").data;
     const scale = Math.min(WORD_TILE_SCALE, (bottom - top) / (h * 1.5));
     const midY = (top + bottom) / 2;
@@ -299,7 +318,7 @@ function addWordStepper(k, card, words, left, right, top, bottom) {
             k.area({ shape: new k.Rect(k.vec2(wordLeft, midY - rowH / 2), wordRight - wordLeft, rowH) }),
         ]);
         shown.onClick(() => {
-            if (word && !isPopupOpen(k)) showDefinition(k, word);
+            if (word && !isPopupOpen(k)) showDefinition(k, word, powerupId);
         });
         if (word) addWordTiles(k, shown, word.tiles, (wordLeft + wordRight) / 2, midY, wordRight - wordLeft, scale);
         arrows.update(index, words.length);
@@ -316,17 +335,17 @@ function addWordStepper(k, card, words, left, right, top, bottom) {
 
 // the powerup chosen. clicking it shows what it does
 function addItem(k, card, entry, height) {
-    const { name } = entry.powerup;
-    if (!k.getSprite(name)) return null;
+    const powerup = powerupById(entry.powerup);
+    if (!powerup || !k.getSprite(powerup.name)) return null;
     const item = card.add([
-        k.sprite(name),
+        k.sprite(powerup.name),
         k.pos(ITEM_X, height + ITEM_SINK - ITEM_HOVER),
         k.anchor("bot"),
         k.scale(ITEM_SCALE),
         k.area(),
     ]);
     item.onClick(() => {
-        if (!isPopupOpen(k)) showPowerup(k, entry.powerup);
+        if (!isPopupOpen(k)) showPowerup(k, powerup);
     });
     return item;
 }

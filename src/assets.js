@@ -23,6 +23,7 @@ export function loadAssets(k) {
     // Load font
     k.loadBitmapFont("04b30", "fonts/04b30.png", 16, 16)
     k.loadFont("yoster", "fonts/yoster-island.regular.ttf", { size: 12, filter: "nearest" })
+    k.loadFont("bitmgothic", "fonts/Bitmgothic.ttf", { filter: "nearest" })
 
     // Load sfx and music
 }

@@ -1,7 +1,8 @@
 import { colorPallete } from "../config";
 
 // the dark brown letter on a tile, with a light yellow outline: 4 copies shifted 1px
-// diagonally underneath it. centered on whole pixels so it stays crisp
+// diagonally underneath it. centered on whole pixels so it stays crisp. each copy is tagged
+// "letter", so the letter can be swapped (Full Bloom)
 export function addLetter(k, hex, letter) {
     const font = { size: 16, font: "yoster" };
     const { width, height } = k.formatText({ text: letter, ...font });
@@ -16,6 +17,7 @@ export function addLetter(k, hex, letter) {
             k.pos(center.add(dx, dy)),
             k.anchor("center"),
             k.color(color),
+            "letter",
         ]);
     }
 }

@@ -1,13 +1,27 @@
-import { colorPallete } from "../config";
 import { POP_GROW_TIME, deselectTile } from "./hexagons";
 import { addLetter } from "./tile";
 import { addDeliverButton } from "./deliver";
 import { isWordUsed } from "./score";
-import { addTextBox, getJson } from "../helpers";
+import { chosenPowerup, hasPowerup } from "./powerups";
+import { todayRule } from "./letters";
+import { addWoodBoard } from "../helpers";
+import { checkWord as lookUpWord } from "./dictionary";
 
 const WORD_Y = 120;
+const MEANT_Y = 90; // the real word a Stik tu et / Comb Over word counts as: under Deliver
 const WORD_MARGIN = 4; // space kept free at each screen edge
 let wordHexes = [];
+let delivered = false; // the word is being counted after Deliver: no changes until it slides out
+
+// Deliver was pressed: the word stays as it is until it slides out, and its "Counts as" note goes
+export function lockWord(k) {
+    delivered = true;
+    showMeantNote(k, null);
+}
+
+export function isWordLocked() {
+    return delivered;
+}
 
 // adds a copy of the clicked hex to the end of the word
 export function addToWord(k, sourceHex) {
@@ -26,11 +40,20 @@ export function addToWord(k, sourceHex) {
     checkWord(k);
 }
 
-// removes the letter from the word and deselects the tile
+// how many times the tile is in the word: 0, 1, or 2 for a pollinated tile
+export function countInWord(source) {
+    return wordHexes.filter((hex) => hex.sourceHex === source).length;
+}
+
+// takes the tile's letter out of the word (both, if it's in twice) and deselects the tile
 export function removeFromWord(k, source) {
-    const i = wordHexes.findIndex((hex) => hex.sourceHex === source);
-    if (i === -1) return; // tile isn't in the word
-    wordHexes.splice(i, 1)[0].destroy();
+    if (delivered) return; // it slides out with the word instead
+    const copies = wordHexes.filter((hex) => hex.sourceHex === source);
+    if (copies.length === 0) return; // tile isn't in the word
+    for (const hex of copies) {
+        wordHexes.splice(wordHexes.indexOf(hex), 1);
+        hex.destroy();
+    }
 
     deselectTile(k, source);
 
@@ -48,36 +71,62 @@ export function slideOutWord(k) {
             .onEnd(() => hex.destroy());
     }
     wordHexes = [];
+    delivered = false;
 }
 
-// asks the server if the word is real
+// is the word real (or allowed by a stick powerup, see dictionary.js), then today's rules
 async function checkWord(k) {
     const getWord = () => wordHexes.map((hex) => hex.letter).join("");
     const word = getWord();
     if (word.length === 0) {
         k.destroyAll("deliver");
-        k.destroyAll("usedWord");
+        showWordNote(k, null);
+        showMeantNote(k, null);
         return;
     }
 
-    const { valid } = await getJson(`/api/word/${word}`);
+    // meant: the real word it counts as, if Stik tu et or Comb Over let it in
+    const { valid, meant } = await lookUpWord(word, chosenPowerup?.id);
     // check if answer is still relevant
     if (word !== getWord()) return;
-    // a real word delivered in an earlier round can't be delivered again
-    const used = valid && isWordUsed(word);
-    if (!used) k.destroyAll("usedWord");
-    if (used) {
-        k.destroyAll("deliver");
-        // in the deliver button's spot, popping in once while the word stays used
-        if (k.get("usedWord").length === 0) {
-            addTextBox(k, "Already delivered", 70, colorPallete.lightYellow, colorPallete.darkBrown, {}, ["usedWord"]);
-        }
-    } else if (!valid) {
+    // a real word can still break a rule, which says why in the deliver button's spot
+    const problem = valid ? wordProblem(word) : null;
+    showWordNote(k, problem);
+    showMeantNote(k, valid ? meant : null);
+    if (!valid || problem) {
         k.destroyAll("deliver");
     } else if (k.get("deliver").length === 0) {
         // only pop in if it isn't already showing from the last word
         addDeliverButton(k, wordHexes);
     }
+}
+
+// why a real word can't be delivered, or null if it can: delivered in an earlier round, or
+// breaking today's rule (unless Pot of Gold / Golden Elixir lifts it)
+function wordProblem(word) {
+    const { rule, letter } = todayRule;
+    if (isWordUsed(word)) return "Already delivered";
+    if (rule === "banned" && !hasPowerup("potOfGold") && word.includes(letter)) return `No ${letter} today`;
+    if (rule === "required" && !hasPowerup("goldenElixir") && !word.includes(letter)) return `Must use ${letter}`;
+    return null;
+}
+
+// the note in the deliver button's spot, or none for null
+function showWordNote(k, text) {
+    showNote(k, "wordNote", 70, text, {});
+}
+
+// the real word the player's word counts as, e.g. Counts as "WORD" for "wurd", or none for null
+function showMeantNote(k, meant) {
+    showNote(k, "meantNote", MEANT_Y, meant ? `Counts as "${meant.toUpperCase()}"` : null, { size: 8 });
+}
+
+// a note tagged tag, or none for null. it only pops in when its text changes
+function showNote(k, tag, y, text, textOptions) {
+    const note = k.get(tag)[0];
+    if (note?.note === text) return;
+    note?.destroy();
+    if (text) addWoodBoard(k, text, y, textOptions, [tag, { note: text }]);
 }
 
 // moves every letter to its spot, newHex pops in, the rest slide

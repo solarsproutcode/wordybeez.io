@@ -9,8 +9,9 @@ export default defineConfig({
         proxy: { "/api": "http://localhost:3000" },
     },
     build: {
-        // disable this for low bundle sizes
-        sourcemap: true,
+        // no source maps in the built game: they'd ship the original source (comments, dev mode
+        // code) to every player. the dev server still has them for debugging
+        sourcemap: false,
         rollupOptions: {
             output: {
                 manualChunks(id) {

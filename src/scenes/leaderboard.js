@@ -1,6 +1,9 @@
 import { colorPallete } from "../config";
-import { addTextBox, squash, getJson, postJson } from "../helpers";
+import { addWoodBoard, addScroll, addHoneyButton, slideOutLeft, squash, getJson, postJson } from "../helpers";
 import { addShelves } from "../objects/shelf";
+import { pickLetter, ALPHABET } from "../objects/letterPicker";
+import { BANNED_CHOICES, REQUIRED_CHOICES } from "../objects/letters";
+import { powerupById } from "../objects/powerups";
 import { addBackground } from "./background";
 
 // the leaderboard: a cupboard slides up with today's scores on its shelves (see shelf.js).
@@ -29,6 +32,7 @@ async function showLeaderboard(k, result) {
         // the name is asked once, then remembered with the player's cookie
         const { name } = await getJson("/api/me");
         if (!name) await askName(k);
+        await claimTomorrowsLetter(k, result);
         await postJson("/api/result", result);
     }
     const { points, word, me } = await getJson("/api/leaderboard");
@@ -46,20 +50,97 @@ async function showLeaderboard(k, result) {
         const c1 = CUPBOARD_BOUNCE;
         const easeOutBack = (x) => 1 + (c1 + 1) * (x - 1) ** 3 + c1 * (x - 1) ** 2;
         k.tween(root.pos.y, 0, CUPBOARD_TIME, (y) => root.pos.y = y, easeOutBack);
+        if (me) addShareButton(k, me, { points, word });
     });
+}
+
+
+// ---- sharing ----
+
+const SHARE_URL = "https://wordybeez.io";
+
+// the powerup's kind, in the shared result
+const POWERUP_EMOJI = { stick: "🎇", flower: "🏵️", jar: "🍯" };
+
+// top right: copies today's result to paste anywhere. boards: { points, word }, for your places
+function addShareButton(k, me, boards) {
+    const button = addHoneyButton(k, "Share", 40, { x: k.width() - 24, extraComps: [k.timer()] });
+    const label = button.children[0];
+    button.onClick(async () => {
+        squash(k, button);
+        label.text = (await copyText(shareText(me, boards))) ? "Copied!" : "Oops";
+        button.wait(1.5, () => label.text = "Share");
+    });
+}
+
+// WordyBeez Dec 8 🐝 Buzz                 your bee's name after the bee
+// 42 pts · 🎇 Stik tu et
+// Most Points ⭐1/12 · Best Word 3/12      your places, a star for first
+// 🟨🟨🟥🟨                                  one row per word: a tile each, red for a trapped one
+// https://wordybeez.io
+function shareText({ name, points, powerup, words }, boards) {
+    // today in UTC, the day everyone's game is
+    const day = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+    const picked = powerupById(powerup);
+    const pointsLine = picked ? `${points} pts · ${POWERUP_EMOJI[picked.name]} ${picked.title}` : `${points} pts`;
+    const place = ({ place, total }) => `${place === 1 ? "⭐" : ""}${place ?? "-"}/${total}`;
+    const places = `Most Points ${place(boards.points)} · Best Word ${place(boards.word)}`;
+    const rows = words.map((word) => word.tiles.map((tile) => tile.trapped ? "🟥" : "🟨").join(""));
+    return [`WordyBeez ${day} 🐝 ${name}`, pointsLine, places, ...rows, SHARE_URL].join("\n");
+}
+
+// true once copied. the clipboard api needs a secure page (https or localhost); otherwise an
+// offscreen textarea is copied the old way
+async function copyText(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    } catch {
+        const area = document.createElement("textarea");
+        area.value = text;
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.append(area);
+        area.select();
+        const copied = document.execCommand("copy");
+        area.remove();
+        return copied;
+    }
+}
+
+
+// ---- tomorrow's letter ----
+
+// Honey Pot Police bans a letter they didn't play for tomorrow, Honeymoon requires one they did.
+// only letters that keep tomorrow playable are offered (no banned vowels, no required Z, see
+// letters.js). only the first claim each day counts
+async function claimTomorrowsLetter(k, { powerup, words }) {
+    const rule = { police: "banned", honeymoon: "required" }[powerup];
+    if (!rule) return;
+    const played = new Set(words.flatMap((word) => word.tiles.map((tile) => tile.letter)));
+    const choices = rule === "banned" ? BANNED_CHOICES : REQUIRED_CHOICES;
+    const letters = ALPHABET.filter((letter) => choices.includes(letter) && played.has(letter) === (rule === "required"));
+    if (letters.length === 0) return; // nothing to offer, e.g. Honeymoon with no words delivered
+    const prompt = rule === "banned" ? "Ban a letter tomorrow" : "Require a letter tomorrow";
+    const letter = await pickLetter(k, prompt, letters);
+    const { claimed } = await postJson("/api/claims", { rule, letter });
+    if (!claimed) {
+        const note = addWoodBoard(k, "Another bee got there first", 160, { width: 140 });
+        await new Promise((resolve) => k.wait(1.5, resolve));
+        note.destroy();
+    }
 }
 
 
 // ---- naming your bee ----
 
-// first game over only: type a name, saved to the server for every day after
+// first game over only: type a name, saved to the server for every day after. once it's in,
+// everything slides out to the left, like leaving the title or the game
 function askName(k) {
     return new Promise((resolve) => {
-        const prompt = addTextBox(k, "Name your bee", 130, colorPallete.lightYellow, colorPallete.darkBrown, { size: 16 });
-        const submit = addTextBox(k, "Submit", 190, colorPallete.red, colorPallete.white, { size: 16 }, [
-            k.area(),
-            k.outline(2, k.Color.fromHex(colorPallete.white)),
-        ]);
+        const prompt = addScroll(k, "Present your bee", 130, { size: 16, font: "bitmgothic" }); // a royal summons
+        // honey colored, like the powerup card's Use button
+        const submit = addHoneyButton(k, "Submit", 190, { size: 16 });
         const input = addNameInput();
         input.focus();
 
@@ -70,6 +151,8 @@ function askName(k) {
             sent = true;
             squash(k, submit);
             await postJson("/api/name", { name });
+            slideInputOutLeft(input);
+            await new Promise((slid) => slideOutLeft(k, slid));
             input.remove();
             prompt.destroy();
             submit.destroy();
@@ -82,10 +165,19 @@ function askName(k) {
     });
 }
 
+// the name input isn't a game object, so slideOutLeft can't move it: it slides the same way with
+// css, a screen's width left, with the same length and easing (kaplay's easeInBack)
+function slideInputOutLeft(input) {
+    const screenWidth = input.parentElement.clientWidth;
+    input.style.transition = "transform 0.5s cubic-bezier(0.36, 0, 0.66, -0.56)";
+    input.style.transform = `translate(calc(-50% - ${screenWidth}px), -50%)`;
+}
+
 // a real html input over the game, so phones bring up their keyboard
 function addNameInput() {
     const root = document.getElementById("game");
     root.style.position = "relative";
+    root.style.overflow = "hidden"; // so sliding out, it disappears at the game's edge, not over the border
     const input = document.createElement("input");
     input.maxLength = NAME_MAX;
     Object.assign(input.style, {
