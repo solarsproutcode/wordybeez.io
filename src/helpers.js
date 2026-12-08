@@ -1,43 +1,5 @@
 import { colorPallete } from "./config";
 
-// i = the item's index
-export function addIdleAnim(k, item, i) {
-    item.baseY = item.pos.y;
-    item.bobAmount = 1;
-
-    // float 1.5 pixels up and down
-    // item is offset by i for randomness
-    item.onUpdate(() => {
-        item.pos.y = item.baseY + Math.sin(k.time() * 2.5 + i * 2) * 1.5 * item.bobAmount;
-    });
-}
-
-// changes to either 0 or 1, easing in between
-export function setBobbing(k, item, on) {
-    item.bobTween?.cancel();
-    item.bobTween = item.tween(item.bobAmount, on ? 1 : 0, 0.15,
-        (v) => item.bobAmount = v, k.easings.easeOutQuad); // easeOutQuad quick first then slow
-}
-
-export function addHighlight(k, item) {
-    const padding = 4;
-    const highlight = k.add([
-        k.rect(item.width + padding * 2, item.height + padding * 2, { radius: 4 }),
-        k.pos(item.pos.x, item.baseY),
-        k.anchor("center"),
-        k.color(colorPallete.lightYellow),
-        k.outline(2, k.Color.fromHex(colorPallete.hazel)),
-        k.opacity(0.75),
-        k.scale(0),
-        k.z(0), // draw layer behind powerups
-        k.timer(),
-        "selected"
-    ]);
-    // Pop in
-    highlight.tween(0, 1, 0.2, (s) => highlight.scale = k.vec2(s), k.easings.easeOutBack);
-    return highlight;
-}
-
 // slides everything but the background off to the left, then calls onDone.
 // the title uses it to leave for the game, and the game to leave for the leaderboard
 export function slideOutLeft(k, onDone) {
@@ -106,4 +68,24 @@ export function addRedTag(k, parent, text, size, extraComps = []) {
         k.outline(1, k.Color.fromHex(colorPallete.white)),
         ...extraComps,
     ], 1, 0, parent);
+}
+
+// a quick squash and spring back, for something just pressed. obj needs k.timer()
+export function squash(k, obj) {
+    obj.tween(k.vec2(1.2, 0.8), k.vec2(1), 0.3, (s) => obj.scale = s, k.easings.easeOutElastic);
+}
+
+// ---- talking to the server ----
+
+export async function getJson(url) {
+    return (await fetch(url)).json();
+}
+
+export async function postJson(url, body) {
+    const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+    });
+    return res.json();
 }

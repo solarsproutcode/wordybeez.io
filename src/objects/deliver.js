@@ -1,7 +1,8 @@
 import { colorPallete } from "../config";
-import { addTextBox, flyBee } from "../helpers";
+import { addTextBox, flyBee, squash } from "../helpers";
 import { tilePoints } from "./hexagons";
 import { increaseScore, recordWord } from "./score";
+import { slideOutWord } from "./word";
 import { endRound } from "../scenes/game";
 
 const TALLY_STAGGER = 0.25; // delay between each letter being counted
@@ -22,12 +23,12 @@ export function addDeliverButton(k, wordHexes) {
             wordHexes.map((hex) => ({ letter: hex.letter, trapped: hex.sourceHex.trapped })),
             wordHexes.reduce((sum, hex) => sum + tilePoints(hex.sourceHex), 0),
         );
-        deliver.tween(k.vec2(1.2, 0.8), k.vec2(1), 0.3, (s) => deliver.scale = s, k.easings.easeOutElastic);
+        squash(k, deliver);
         // disappear once done
         deliver.wait(0.3, () => deliver.destroy());
         tallyScore(k, wordHexes)
         k.wait(BEE_LEAD_IN + (wordHexes.length - 1) * TALLY_STAGGER + 0.6, () => {
-            slideOutWord(k, wordHexes);
+            slideOutWord(k);
             endRound(k);
         });
     });
@@ -60,21 +61,6 @@ function tallyScore(k, wordHexes) {
             }
         });
     });
-}
-
-// slides every word tile off the left edge
-function slideOutWord(k, wordHexes) {
-    // splice(0) empties the word's list
-    const tiles = wordHexes.splice(0);
-    for (const hex of tiles) {
-        const source = hex.sourceHex;
-        source.clicked = false;
-        k.tween(source.opacity, 0.70, 0.1, (p) => source.opacity = p, k.easings.easeOutQuad);
-
-        const endX = hex.pos.x - k.width() - hex.width;
-        k.tween(hex.pos.x, endX, 0.5, (x) => hex.pos.x = x, k.easings.easeInBack)
-            .onEnd(() => hex.destroy());
-    }
 }
 
 function addPlusPoints(k, hex, points) {

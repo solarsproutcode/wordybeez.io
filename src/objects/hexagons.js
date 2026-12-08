@@ -5,6 +5,8 @@ import { addLetter } from "./tile";
 
 // center tile pop
 export const POP_GROW_TIME = 0.2;
+// tiles are faded until selected for the word
+const TILE_OPACITY = 0.7;
 
 // the tiles that fly in
 export const FLY_START = POP_GROW_TIME * 0.5; // when the first tile starts (0 = with the center pop)
@@ -176,7 +178,6 @@ export function tilePoints(hex) {
     return (LETTER_POINTS[hex.letter] ?? 0) + (hex.trapped ? 10 : 0);
 }
 
-
 // ---- one tile ----
 
 function addHexagon(k, pos, scale = 1) {
@@ -187,7 +188,7 @@ function addHexagon(k, pos, scale = 1) {
         k.pos(pos),
         k.anchor("center"),
         k.scale(scale),
-        k.opacity(0.70),
+        k.opacity(TILE_OPACITY),
         k.area(),
         "hexagon",
         { letter, clicked: false, trapped: false },
@@ -225,4 +226,10 @@ function addHexagon(k, pos, scale = 1) {
     });
 
     return hex;
+}
+
+// back to unselected (no longer in the word): faded again
+export function deselectTile(k, hex) {
+    hex.clicked = false;
+    k.tween(hex.opacity, TILE_OPACITY, 0.1, (p) => hex.opacity = p, k.easings.easeOutQuad);
 }

@@ -1,5 +1,5 @@
 import { colorPallete } from "../config";
-import { addTextBox, addRedTag } from "../helpers";
+import { addTextBox, addRedTag, squash } from "../helpers";
 import { addWordTiles } from "./tile";
 import { isPopupOpen, showDefinition, showPowerup } from "./popup";
 import { POWERUP_NAMES } from "./powerups";
@@ -169,7 +169,7 @@ function addYourScore(k, root, me, { points, word, pointsShelf, wordShelf }, [sh
 // a row of small buttons shows your place on a shelf below
 function addJumpButtons(k, card, top, buttons) {
     // place out of everyone who played today
-    const place = (board) => `${board.place === 1 ? "#1" : board.place ?? "-"}/${board.total}`;
+    const place = (board) => `${board.place ? placeLabel(board.place) : "-"}/${board.total}`;
     let right = BOX_W - 2;
     let bottom = top;
     for (const [title, board, shelf] of buttons) {
@@ -184,10 +184,15 @@ function addJumpButtons(k, card, top, buttons) {
         bottom = Math.max(bottom, top + button.height);
         button.onClick(() => {
             if (isPopupOpen(k) || !shelf.showMe()) return;
-            button.tween(k.vec2(1.2, 0.8), k.vec2(1), 0.3, (s) => button.scale = s, k.easings.easeOutElastic);
+            squash(k, button);
         });
     }
     return bottom;
+}
+
+// a place as shown on a board: "#1" for first, which yoster draws as a star, then plain "2", "3"...
+function placeLabel(place) {
+    return place === 1 ? "#1" : String(place);
 }
 
 // highest scoring first, without reordering the saved list
@@ -231,8 +236,7 @@ function addPlaceBoard(k, root, y) {
     const pointsTag = addPointsTag(k, placeBoard);
     placeBoard.pointsTag = pointsTag;
     placeBoard.show = (entry, points) => {
-        // "#1" is a star in yoster, so only first place gets it
-        placeText.text = entry ? String(entry.place === 1 ? "#1" : entry.place) : "";
+        placeText.text = entry ? placeLabel(entry.place) : "";
         // your own name is red
         nameText.text = entry ? entry.name : "Bee gone";
         nameText.color = k.Color.fromHex(entry?.me ? colorPallete.red : colorPallete.darkBrown);

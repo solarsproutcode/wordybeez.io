@@ -1,5 +1,5 @@
 import { colorPallete } from "../config";
-import { addTextBox } from "../helpers";
+import { addTextBox, squash, getJson, postJson } from "../helpers";
 import { addShelves } from "../objects/shelf";
 import { addBackground } from "./background";
 
@@ -68,7 +68,7 @@ function askName(k) {
             const name = input.value.trim();
             if (!name || sent) return;
             sent = true;
-            submit.tween(k.vec2(1.2, 0.8), k.vec2(1), 0.3, (s) => submit.scale = s, k.easings.easeOutElastic);
+            squash(k, submit);
             await postJson("/api/name", { name });
             input.remove();
             prompt.destroy();
@@ -109,18 +109,3 @@ function addNameInput() {
     return input;
 }
 
-
-// ---- talking to the server ----
-
-async function getJson(url) {
-    return (await fetch(url)).json();
-}
-
-async function postJson(url, body) {
-    const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-    });
-    return res.json();
-}

@@ -1,9 +1,9 @@
 import { colorPallete } from "../config";
-import { POP_GROW_TIME } from "./hexagons";
+import { POP_GROW_TIME, deselectTile } from "./hexagons";
 import { addLetter } from "./tile";
 import { addDeliverButton } from "./deliver";
 import { isWordUsed } from "./score";
-import { addTextBox } from "../helpers";
+import { addTextBox, getJson } from "../helpers";
 
 const WORD_Y = 120;
 const WORD_MARGIN = 4; // space kept free at each screen edge
@@ -32,11 +32,22 @@ export function removeFromWord(k, source) {
     if (i === -1) return; // tile isn't in the word
     wordHexes.splice(i, 1)[0].destroy();
 
-    source.clicked = false;
-    k.tween(source.opacity, 0.70, 0.1, (p) => source.opacity = p, k.easings.easeOutQuad);
+    deselectTile(k, source);
 
     arrangeWord(k);
     checkWord(k);
+}
+
+// after delivering: every letter slides off the left edge and its tile is deselected,
+// so the next word starts fresh
+export function slideOutWord(k) {
+    for (const hex of wordHexes) {
+        deselectTile(k, hex.sourceHex);
+        const endX = hex.pos.x - k.width() - hex.width;
+        k.tween(hex.pos.x, endX, 0.5, (x) => hex.pos.x = x, k.easings.easeInBack)
+            .onEnd(() => hex.destroy());
+    }
+    wordHexes = [];
 }
 
 // asks the server if the word is real
@@ -49,8 +60,7 @@ async function checkWord(k) {
         return;
     }
 
-    const res = await fetch(`/api/word/${word}`);
-    const { valid } = await res.json();
+    const { valid } = await getJson(`/api/word/${word}`);
     // check if answer is still relevant
     if (word !== getWord()) return;
     // a real word delivered in an earlier round can't be delivered again

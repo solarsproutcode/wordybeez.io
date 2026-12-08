@@ -1,8 +1,8 @@
 import { colorPallete } from "../config";
 import { addPowerups } from "../objects/powerups"
-import { addTextBox, slideOutLeft } from "../helpers"
+import { addTextBox, slideOutLeft, squash, getJson } from "../helpers"
 import { addBackground } from "./background"
-import { loadLetters } from "../objects/hexagons"
+import { loadLetters } from "../objects/letters"
 
 // true once Start is pressed, button presses on powerups stop
 let starting = false;
@@ -19,7 +19,7 @@ export function title(k) {
         const startGame = addStartButton(k, () => onStartFn(k));
         addPowerups(k, {
             onSelect: () => setStartReady(startGame),
-            sceneTransition: () => starting,
+            locked: () => starting,
         })
     })
 }
@@ -43,8 +43,8 @@ async function onStartFn(k) {
 async function canStartToday() {
     if (!(await loadLetters())) return null;
     try {
-        const res = await fetch("/api/start", { method: "POST" });
-        return (await res.json()).allowed;
+        const { played } = await getJson("/api/me");
+        return !played;
     } catch (err) {
         console.error("couldn't start today's game", err);
         return null;
@@ -64,7 +64,7 @@ function addStartButton(k, onStart) {
 
     startGame.onClick(() => {
         if (!startGame.ready) return; // no powerup picked yet
-        startGame.tween(k.vec2(1.2, 0.8), k.vec2(1), 0.3, (s) => startGame.scale = s, k.easings.easeOutElastic);
+        squash(k, startGame);
         startGame.wait(0.3, onStart);
     });
     return startGame
