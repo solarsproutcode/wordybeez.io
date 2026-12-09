@@ -2,6 +2,7 @@ import "dotenv/config";
 import { randomUUID } from "node:crypto";
 import compression from "compression";
 import express from "express";
+import { rateLimit } from "express-rate-limit";
 import { createClient } from "redis";
 import { createShuffledBag, BANNED_CHOICES, REQUIRED_CHOICES, LETTER_POINTS } from "./src/objects/letters.js";
 import { POWERUPS, RULE_JAR } from "./src/objects/powerupList.js";
@@ -57,6 +58,27 @@ const app = express();
 app.set("trust proxy", 1);
 // gzips responses: the word lists are ~2MB, ~0.5MB zipped
 app.use(compression());
+// rate limits, per visitor (by ip: "trust proxy" above makes that the visitor's, not the host
+// proxy's). a visitor over one gets a 429 until the minute's up. counted in this server's memory,
+// so with several instances each counts on its own. off in dev mode, for quick testing
+const DEV_SERVER = process.env.DEV === "true";
+// every api request: a game makes a handful, and the leaderboard a few more as it's revisited
+app.use("/api", rateLimit({
+    windowMs: 60 * 1000,
+    limit: 60,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    skip: () => DEV_SERVER,
+}));
+// the ones that save something (a name, a result, tomorrow's claim): about once a day each
+app.use(["/api/name", "/api/result", "/api/claims"], rateLimit({
+    windowMs: 60 * 1000,
+    limit: 10,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    skip: (req) => DEV_SERVER || req.method === "GET",
+}));
+
 // parses a JSON request body (sent with Content-Type: application/json) into req.body.
 // only the POST routes have a body, and none needs more than a few KB
 app.use(express.json({ limit: "10kb" }));
