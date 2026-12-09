@@ -25,5 +25,11 @@ export function loadAssets(k) {
     k.loadFont("yoster", "fonts/yoster-island.regular.ttf", { size: 12, filter: "nearest" })
     k.loadFont("bitmgothic", "fonts/Bitmgothic.ttf", { filter: "nearest" })
 
-    // Load sfx and music
+    // Load sfx (the music is main.js's)
+    // knock: a button press. start: Beegin. tile: a tile press. round: a word delivered.
+    // leaderboard: arriving at the leaderboard. stick, flower, jar: a powerup tapped (its sprite's
+    // name, so k.play(powerup's name) plays its own)
+    for (const name of ["knock", "start", "tile", "round", "leaderboard", "stick", "flower", "jar"]) {
+        k.loadSound(name, `audio/${name}.mp3`)
+    }
 }

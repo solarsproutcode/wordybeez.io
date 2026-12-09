@@ -39,6 +39,7 @@ export function pickLetter(k, prompt, letters) {
                 "letterPicker",
             ], 0, x);
             button.onClick(() => {
+                k.play("knock");
                 k.destroyAll("letterPicker");
                 resolve(letter);
             });

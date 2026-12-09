@@ -237,10 +237,12 @@ function addHexagon(k, pos, scale = 1) {
         if (onTilePick) {
             const pick = onTilePick;
             onTilePick = null;
-            if (!pick(hex)) onTilePick = pick; // refused: keep waiting
+            if (pick(hex)) k.play("tile");
+            else onTilePick = pick; // refused: keep waiting
             return;
         }
         if (isWordLocked()) return; // the last word is still being counted
+        k.play("tile");
         // clicking a selected tile again deselects it. a pollinated tile can go in the word
         // twice first
         const canAddAgain = hex.pollinated && countInWord(hex) < 2;

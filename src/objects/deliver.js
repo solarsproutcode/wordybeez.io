@@ -36,6 +36,7 @@ export function deliverOnTimeUp(k) {
 function deliverWord(k, deliver, wordHexes, timeUp = false) {
     if (deliver.delivered) return; // only deliver once
     deliver.delivered = true;
+    k.play("round");
     lockWord(k);
     // Double Dip's first word doesn't end the round, so its countdown keeps going
     const endsRound = deliverEndsRound(k) || timeUp;

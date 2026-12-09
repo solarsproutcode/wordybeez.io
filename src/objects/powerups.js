@@ -3,6 +3,7 @@ import { addScroll, addWoodBoard, getJson } from "../helpers";
 import { DEV } from "../dev";
 import { loadLetters, todayRule, todayPowerups } from "./letters";
 import { POWERUPS, RULE_JAR, CLAIM_JARS } from "./powerupList";
+import { isPopupOpen } from "./popup";
 
 // every powerup's name, which is also its sprite's name
 export const POWERUP_NAMES = Object.keys(POWERUPS);
@@ -59,11 +60,12 @@ export function addPowerups(k, { onSelect = () => {}, locked = () => false } = {
         ]);
         addIdleAnim(k, item, i);
         k.onClick(name, async () => {
-            if (locked()) return;
+            if (locked() || isPopupOpen(k)) return;
             if (!dailyPowerups) await loadOptions();
             if (!dailyPowerups || locked()) return;
+            if (selectedItem === item && !DEV) return; // already selected
+            k.play(name); // its own sound
             if (selectedItem === item) {
-                if (!DEV) return; // already selected
                 // dev mode: tapping it again steps through its 4 choices, to test each one
                 dailyPowerups[name] = dailyPowerups[name] % 4 + 1;
             }

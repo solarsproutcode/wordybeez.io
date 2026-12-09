@@ -1,5 +1,5 @@
 import { colorPallete } from "../config";
-import { addTextBox, addRedTag, squash } from "../helpers";
+import { addTextBox, addRedTag, addWoodBoard, squash } from "../helpers";
 import { addWordTiles } from "./tile";
 import { isPopupOpen, showDefinition, showPowerup } from "./popup";
 import { POWERUP_NAMES, powerupById } from "./powerups";
@@ -27,7 +27,8 @@ const ITEM_SCALE = 0.65;
 const ITEM_SINK = 14; // how far below the back wall the plank's front edge is
 
 // the place board on the plank
-const BOARD_RIGHT = 147; // its right edge
+const BOARD_RIGHT = 144; // its right edge
+const ROLL_W = 5; // the scroll's rolled ends, half of each outside its edge
 const BOARD_W = 62;
 const BOARD_H = 16;
 const POINTS_TAG_SIZE = 6; // the points tag's text
@@ -84,14 +85,16 @@ function addShelf(k, root, title, board, [shelfTop, shelfBottom], { getPoints, g
     titleTag.pos.x = TAG_X + titleTag.width / 2;
     titleTag.use(k.area());
     titleTag.onClick(() => {
-        if (!isPopupOpen(k) && board.top.length > 0) showPlace(0);
+        if (isPopupOpen(k) || board.top.length === 0) return;
+        k.play("knock");
+        showPlace(0);
     });
     // the board stands on the plank, like the item, with arrows either side
     const height = shelfBottom - shelfTop;
     const boardTop = height + ITEM_SINK - BOARD_H;
     const placeBoard = addPlaceBoard(k, root, shelfTop + boardTop);
     const arrows = addArrowPair(k, root, shelfTop + boardTop + BOARD_H / 2, (dir) => page(dir));
-    arrows.right.pos.x = BOARD_RIGHT + ARROW_GAP;
+    arrows.right.pos.x = BOARD_RIGHT + ROLL_W / 2 + ARROW_GAP;
 
     const build = (slideFrom = 0) => {
         card?.destroy();
@@ -99,7 +102,7 @@ function addShelf(k, root, title, board, [shelfTop, shelfBottom], { getPoints, g
         const entry = board.top[index];
         placeBoard.show(entry, entry && getPoints(entry));
         // the board's width changes with the name, so the left arrow follows its left edge
-        arrows.left.pos.x = BOARD_RIGHT - placeBoard.width - ARROW_GAP;
+        arrows.left.pos.x = BOARD_RIGHT - placeBoard.width - ROLL_W / 2 - ARROW_GAP;
         arrows.update(index, board.top.length);
         arrows.hide(!entry);
         if (!entry) return;
@@ -185,12 +188,11 @@ function addJumpButtons(k, card, top, buttons) {
     let right = BOX_W - 2;
     let bottom = top;
     for (const [title, board, shelf] of buttons) {
-        // light with dark brown letters
-        const button = addTextBox(k, `${title}\n${place(board)}`, 0, colorPallete.lightYellow, colorPallete.darkBrown, { size: JUMP_SIZE }, [
-            k.outline(1, k.Color.fromHex(colorPallete.brown)),
+        // a piece of light wood
+        const button = addWoodBoard(k, `${title}\n${place(board)}`, 0, { size: JUMP_SIZE }, [
             k.area(),
             k.opacity(shelf.canShowMe ? 1 : 0.5), // dimmed when you're not in its top 100
-        ], 1, 0, card);
+        ], 1, 0, card, "light");
         // snug, so the row stays clear of a tall powerup below at the left
         button.width = button.children[0].width + 4;
         button.pos = k.vec2(right - button.width / 2, top + button.height / 2);
@@ -198,6 +200,7 @@ function addJumpButtons(k, card, top, buttons) {
         bottom = Math.max(bottom, top + button.height);
         button.onClick(() => {
             if (isPopupOpen(k) || !shelf.showMe()) return;
+            k.play("knock");
             squash(k, button);
         });
     }
@@ -231,12 +234,21 @@ function addPlaceBoard(k, root, y) {
         k.color(colorPallete.darkBrown),
         k.opacity(0.35),
     ]);
+    // an unrolled scroll, like the title's descriptions: parchment with a rolled end each side
     const placeBoard = root.add([
         k.rect(BOARD_W, BOARD_H, { radius: 2 }),
         k.pos(BOARD_RIGHT - BOARD_W, y),
-        k.color(colorPallete.lightYellow),
-        k.outline(1, k.Color.fromHex(colorPallete.darkBrown)),
+        k.color(colorPallete.lightBrown),
+        k.outline(2, k.Color.fromHex(colorPallete.brown)),
     ]);
+    const addRoll = () => placeBoard.add([
+        k.rect(ROLL_W, BOARD_H + 6, { radius: 2 }),
+        k.pos(0, BOARD_H / 2),
+        k.anchor("center"),
+        k.color(colorPallete.hazel),
+        k.outline(1, k.Color.fromHex(colorPallete.brown)),
+    ]);
+    const rolls = [addRoll(), addRoll()];
     // the shadow keeps up as the board resizes for a name or hops
     shadow.onUpdate(() => {
         shadow.width = placeBoard.width;
@@ -265,6 +277,7 @@ function addPlaceBoard(k, root, y) {
         // a steady width
         placeBoard.width = Math.max(BOARD_W, lineW + 8, pointsTag.width + 6);
         placeBoard.pos.x = BOARD_RIGHT - placeBoard.width;
+        rolls[1].pos.x = placeBoard.width; // the right roll follows the right edge
         // the line centered on the board
         placeText.pos.x = (placeBoard.width - lineW) / 2;
         nameText.pos.x = placeText.pos.x + (entry ? placeText.width + gap : 0);
@@ -304,7 +317,7 @@ function addWordStepper(k, card, words, powerupId, left, right, top, bottom) {
     let shown = null;
 
     // honeycomb colored
-    const arrows = addArrowPair(k, card, midY, (dir) => step(dir), colorPallete.orange, colorPallete.lightYellow);
+    const arrows = addArrowPair(k, card, midY, (dir) => step(dir), colorPallete.orange, colorPallete.lightYellow, "tile");
     arrows.left.pos.x = left + ARROW_GAP;
     arrows.right.pos.x = right - ARROW_GAP;
     arrows.hide(words.length < 2); // no arrows needed for a single word
@@ -318,7 +331,9 @@ function addWordStepper(k, card, words, powerupId, left, right, top, bottom) {
             k.area({ shape: new k.Rect(k.vec2(wordLeft, midY - rowH / 2), wordRight - wordLeft, rowH) }),
         ]);
         shown.onClick(() => {
-            if (word && !isPopupOpen(k)) showDefinition(k, word, powerupId);
+            if (!word || isPopupOpen(k)) return;
+            k.play("tile"); // it's made of tiles
+            showDefinition(k, word, powerupId);
         });
         if (word) addWordTiles(k, shown, word.tiles, (wordLeft + wordRight) / 2, midY, wordRight - wordLeft, scale);
         arrows.update(index, words.length);
@@ -345,17 +360,19 @@ function addItem(k, card, entry, height) {
         k.area(),
     ]);
     item.onClick(() => {
-        if (!isPopupOpen(k)) showPowerup(k, powerup);
+        if (isPopupOpen(k)) return;
+        k.play(powerup.name); // its own sound
+        showPowerup(k, powerup);
     });
     return item;
 }
 
-// a red tag hanging from the shelf above at y, swinging in the breeze
+// a dark wooden tag hanging from the shelf above at y, swinging in the breeze
 function addHangingTag(k, root, text, y) {
-    const tag = addRedTag(k, root, text, 8, [
+    const tag = addWoodBoard(k, text, 0, { size: 8 }, [
         k.anchor("top"), // hangs from its top edge and swings from there
         k.z(1), // in front of the item it may overlap
-    ]);
+    ], 1, 0, root, "dark");
     tag.pos.y = y;
     // the label sits at the box's anchor point, so with a top anchor move it down to the middle
     // (addTextBox's label has no pos of its own)
@@ -369,7 +386,7 @@ function addHangingTag(k, root, text, y) {
         k.opacity(0),
         k.z(0.5),
     ]);
-    const red = k.Color.fromHex(colorPallete.red);
+    const wood = k.Color.fromHex(colorPallete.brown);
     // pinned at both top corners, so it swings forward and back about its top edge instead of
     // side to side: tilted out of the screen it looks shorter (cos of the tilt), pinned at the top.
     // two waves mixed so it doesn't swing like a clock, from a random start so tags don't move together
@@ -386,16 +403,17 @@ function addHangingTag(k, root, text, y) {
         shadow.pos = k.vec2(tag.pos.x + 1 + lift * 2, y + 1 + lift * 4);
         shadow.opacity = 0.45 - lift * 0.2;
         // tilted back it faces away from the light, so it darkens a little
-        tag.color = red.darken(Math.max(0, -tilt) * 80);
+        tag.color = wood.darken(Math.max(0, -tilt) * 80);
     });
     return tag;
 }
 
 // a left and a right arrow at y (set their x after), calling onStep(-1) or onStep(1), red unless
-// given colors. update(index, count) dims an arrow with nothing more that way; hide(true) hides both
-function addArrowPair(k, parent, y, onStep, fill = colorPallete.red, outline = colorPallete.white) {
-    const left = addArrow(k, parent, -1, y, () => onStep(-1), fill, outline);
-    const right = addArrow(k, parent, 1, y, () => onStep(1), fill, outline);
+// given colors, and knocking unless given a sound. update(index, count) dims an arrow with nothing
+// more that way; hide(true) hides both
+function addArrowPair(k, parent, y, onStep, fill = colorPallete.red, outline = colorPallete.white, sound = "knock") {
+    const left = addArrow(k, parent, -1, y, () => onStep(-1), fill, outline, sound);
+    const right = addArrow(k, parent, 1, y, () => onStep(1), fill, outline, sound);
     return {
         left,
         right,
@@ -410,7 +428,7 @@ function addArrowPair(k, parent, y, onStep, fill = colorPallete.red, outline = c
 }
 
 // small triangle pointing left (dir -1) or right (1), centered on y. tapping it calls onPress
-function addArrow(k, parent, dir, y, onPress, fill, outline) {
+function addArrow(k, parent, dir, y, onPress, fill, outline, sound) {
     const arrow = parent.add([
         k.polygon([k.vec2(-3 * dir, -4), k.vec2(3 * dir, 0), k.vec2(-3 * dir, 4)]),
         k.pos(0, y),
@@ -422,7 +440,10 @@ function addArrow(k, parent, dir, y, onPress, fill, outline) {
         k.z(1),
     ]);
     arrow.onClick(() => {
-        if (!isPopupOpen(k) && !arrow.hidden) onPress();
+        // greyed out (nothing more that way): it does nothing, so no sound either
+        if (isPopupOpen(k) || arrow.hidden || arrow.opacity === DIM) return;
+        k.play(sound);
+        onPress();
     });
     return arrow;
 }

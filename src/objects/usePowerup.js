@@ -34,6 +34,7 @@ export function addPowerupButton(k) {
     ]);
     icon.onClick(() => {
         if (isPicking() || isPopupOpen(k)) return; // not while a tile is being picked
+        k.play(chosenPowerup.name); // its own sound
         showPowerup(k, chosenPowerup, useButton(k, icon));
     });
 }
@@ -102,7 +103,7 @@ function usePollinate(k) {
 // a note above the icon while it's on
 function useDoubleDip(k) {
     doubleDipOn = true;
-    addWoodBoard(k, "2 words", CORNER[1] - 24, { size: 8 }, ["powerupNote"], k.width() - ICON_INSET);
+    addWoodBoard(k, "2 words", CORNER[1] - 24, { size: 8 }, ["powerupNote"], 0, k.width() - ICON_INSET);
 }
 
 function addPrompt(k, text) {

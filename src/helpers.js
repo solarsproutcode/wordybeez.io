@@ -9,6 +9,11 @@ export function slideOutLeft(k, onDone) {
     const startDelay = 0.4;
     const objs = k.get("*").filter((obj) => obj.has("pos") && !obj.is("background"));
     for (const obj of objs) {
+        // pieces on the header, which stays (the About sign, DEV), shrink away instead
+        if (obj.is("shrinksAway")) {
+            k.tween(obj.scale, k.vec2(0), 0.25, (s) => obj.scale = s, k.easings.easeInBack).onEnd(() => obj.destroy());
+            continue;
+        }
         // the title's start button leaves last
         const delay = obj.is("startGame")
             ? startDelay
@@ -103,15 +108,26 @@ export function addScroll(k, text, y, textOptions = {}, extraComps = []) {
     return scroll;
 }
 
-// a wooden board: hazel wood with brown grain and dark brown text, like the powerup's serving
-// board. for the game's notes and prompts. same arguments as addTextBox (it pops in)
-export function addWoodBoard(k, text, y, textOptions = {}, extraComps = [], x = k.width() / 2) {
-    const board = addTextBox(k, text, y, colorPallete.hazel, colorPallete.darkBrown, textOptions, [
-        k.outline(1, k.Color.fromHex(colorPallete.brown)),
+// wood's shades: the board, its grain (and how strong), and its outline. text is always dark brown
+//   medium: the game's notes and prompts, and the powerup's serving board
+//   light: on the leaderboard's cupboard, for your own score's buttons
+//   dark: on the cupboard, for its hanging shelf tags (dark brown text reads best on it, 4.75:1)
+const WOOD = {
+    light: { wood: colorPallete.lightBrown, grain: colorPallete.hazel, grainOpacity: 1, outline: colorPallete.brown },
+    medium: { wood: colorPallete.hazel, grain: colorPallete.brown, grainOpacity: 1, outline: colorPallete.brown },
+    dark: { wood: colorPallete.brown, grain: colorPallete.darkBrown, grainOpacity: 0.35, outline: colorPallete.darkBrown },
+};
+
+// a wooden board with grain, rounded corners and dark brown text, in a shade from WOOD. same
+// arguments as addTextBox after its colors, then the shade
+export function addWoodBoard(k, text, y, textOptions = {}, extraComps = [], startScale = 0, x = k.width() / 2, parent = k, shade = "medium") {
+    const { wood, grain, grainOpacity, outline } = WOOD[shade];
+    const board = addTextBox(k, text, y, wood, colorPallete.darkBrown, textOptions, [
+        k.outline(1, k.Color.fromHex(outline)),
         ...extraComps,
-    ], 0, x);
+    ], startScale, x, parent);
     board.radius = 4;
-    k.onLoad(() => addWoodGrain(k, board, 1, colorPallete.brown)); // once addTextBox has sized it
+    k.onLoad(() => addWoodGrain(k, board, grainOpacity, grain)); // once addTextBox has sized it
     return board;
 }
 
@@ -121,12 +137,14 @@ export function addWoodBoard(k, text, y, textOptions = {}, extraComps = [], x = 
 function addWoodGrain(k, sign, opacity = 1, color = colorPallete.hazel) {
     const w = sign.width;
     const h = sign.height;
+    // a sign hanging from its top edge (anchor "top") has its middle half its height below its pos
+    const middle = sign.anchor === "top" ? h / 2 : 0;
     // where each streak starts and ends across the sign, and how far down it (shares of the
     // width and height, from the middle)
     for (const [from, to, down] of [[-0.45, -0.1, -0.28], [0.05, 0.42, -0.28], [-0.38, 0.3, 0.3]]) {
         sign.add([
             k.rect((to - from) * w, 1),
-            k.pos(from * w, down * h),
+            k.pos(from * w, middle + down * h),
             k.color(color),
             k.opacity(opacity),
             k.z(-1), // behind the text

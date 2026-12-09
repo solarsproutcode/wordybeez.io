@@ -1,5 +1,6 @@
 import { colorPallete } from "../config";
-import { flyBee } from "../helpers";
+import { flyBee, addWoodBoard } from "../helpers";
+import { isPopupOpen, showAbout } from "../objects/popup";
 import { chosenPowerup } from "../objects/powerups";
 
 export function addBackground(k) {
@@ -26,6 +27,33 @@ export function addBackground(k) {
         "background"
     ]);
     addBee(k)
+}
+
+// a little wooden "About" sign hanging by two strings from the right end of the header's bark, on
+// the title and the leaderboard (not part of the background, so the game doesn't have it).
+// tapping it shows the credits
+const BARK_BOTTOM = 23; // the bark's underside, right of the hive
+const ABOUT_Y = 34;
+export function addAboutSign(k) {
+    const sign = addWoodBoard(k, "About", ABOUT_Y, { size: 8 }, [k.area(), "shrinksAway"]);
+    k.onLoad(() => {
+        // its right edge 6px in from the screen's (addWoodBoard has sized it by now)
+        sign.pos.x = k.width() - 6 - sign.width / 2;
+        // the strings, from the bark down to near each top corner
+        for (const side of [-1, 1]) {
+            sign.add([
+                k.rect(1, ABOUT_Y - sign.height / 2 - BARK_BOTTOM),
+                k.pos(side * (sign.width / 2 - 4), BARK_BOTTOM - ABOUT_Y),
+                k.color(colorPallete.brown),
+            ]);
+        }
+    });
+    sign.onClick(() => {
+        if (isPopupOpen(k)) return;
+        k.play("knock");
+        showAbout(k);
+    });
+    return sign;
 }
 
 // each stop on the bee's path

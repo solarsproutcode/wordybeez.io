@@ -4,7 +4,8 @@ import { addShelves } from "../objects/shelf";
 import { pickLetter, ALPHABET } from "../objects/letterPicker";
 import { BANNED_CHOICES, REQUIRED_CHOICES } from "../objects/letters";
 import { powerupById } from "../objects/powerups";
-import { addBackground } from "./background";
+import { addBackground, addAboutSign } from "./background";
+import { isPopupOpen } from "../objects/popup";
 
 // the leaderboard: a cupboard slides up with today's scores on its shelves (see shelf.js).
 // arriving from a finished game, the score is sent first (and the player named, the first time)
@@ -50,6 +51,10 @@ async function showLeaderboard(k, result) {
         const c1 = CUPBOARD_BOUNCE;
         const easeOutBack = (x) => 1 + (c1 + 1) * (x - 1) ** 3 + c1 * (x - 1) ** 2;
         k.tween(root.pos.y, 0, CUPBOARD_TIME, (y) => root.pos.y = y, easeOutBack);
+        // with the cupboard sliding up. not when the page opens straight onto it: until the first
+        // tap the browser holds sounds back, and this one would play late, on that tap
+        if (k.audioCtx.state === "running") k.play("leaderboard");
+        addAboutSign(k);
         if (me) addShareButton(k, me, { points, word });
     });
 }
@@ -62,11 +67,13 @@ const SHARE_URL = "https://wordybeez.io";
 // the powerup's kind, in the shared result
 const POWERUP_EMOJI = { stick: "🎇", flower: "🏵️", jar: "🍯" };
 
-// top right: copies today's result to paste anywhere. boards: { points, word }, for your places
+// top right, under the About sign: copies today's result to paste anywhere. boards: { points, word }, for your places
 function addShareButton(k, me, boards) {
-    const button = addHoneyButton(k, "Share", 40, { x: k.width() - 24, extraComps: [k.timer()] });
+    const button = addHoneyButton(k, "Share", 60, { x: k.width() - 24, extraComps: [k.timer()] });
     const label = button.children[0];
     button.onClick(async () => {
+        if (isPopupOpen(k)) return;
+        k.play("round");
         squash(k, button);
         label.text = (await copyText(shareText(me, boards))) ? "Copied!" : "Oops";
         button.wait(1.5, () => label.text = "Share");
@@ -149,6 +156,7 @@ function askName(k) {
             const name = input.value.trim();
             if (!name || sent) return;
             sent = true;
+            k.play("knock");
             squash(k, submit);
             await postJson("/api/name", { name });
             slideInputOutLeft(input);

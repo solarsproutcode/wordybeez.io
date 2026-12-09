@@ -9,9 +9,15 @@ import { search as searchUrbanDictionary } from "urban-dictionary-client";
 //   Stir the Pot (slang): Urban Dictionary has an entry for it (urban-dictionary-client)
 //   Stik tu et (sounds like a real word): double-metaphone's sound codes
 //   Comb Over (one letter off a real word): fastest-levenshtein
-//   definitions: the free dictionary api (dictionaryapi.dev), fetched when a word's popup opens
+//   definitions: the free dictionary api (dictionaryapi.dev), then Wiktionary for the rarer
+//   Scrabble words it doesn't have (e.g. "lall"), fetched when a word's popup opens
 
 const MAX_DEFINITION = 200; // characters of a definition shown
+// a real word no dictionary has a meaning for (rare derived forms): never "No definition found"
+const IN_WORD_LIST = { partOfSpeech: null, text: "A real Scrabble word, but no dictionary has its meaning yet" };
+// endings taken off a derived word to find its base, when the base is in the Scrabble list:
+// "facilenesses" → "facileness" → "facile", "removedly" → "removed"
+const ENDINGS = [["nesses", "ness"], ["ness", ""], ["ly", ""], ["es", ""], ["s", ""]];
 
 let lists = null; // { real: Set, commonPlace: Map } once loaded
 let listsLoad = null;
@@ -65,14 +71,33 @@ export function defineWord(word, powerupId) {
 async function lookUpWord(word, powerupId) {
     const definition = await dictionaryDefinition(word);
     await loadDictionary();
-    if (definition || lists.real.has(word)) return definition;
+    if (definition) return definition;
+    if (lists.real.has(word)) return realWordDefinition(word);
     if (powerupId === "slang") {
         const entry = await slangEntry(word);
         return entry ? { partOfSpeech: "slang", text: plainText(entry.definition) } : null;
     }
     const countsAs = realWordItCountsAs(word, powerupId);
     if (!countsAs) return null;
-    return { countsAs, ...(await dictionaryDefinition(countsAs)) };
+    return { countsAs, ...((await dictionaryDefinition(countsAs)) ?? (await realWordDefinition(countsAs))) };
+}
+
+// a real word neither dictionary has: its base word's definition (see ENDINGS), or IN_WORD_LIST
+async function realWordDefinition(word) {
+    return (await baseWordDefinition(word)) ?? IN_WORD_LIST;
+}
+
+// the definition of the word this one's derived from, going up to 2 endings back, or null
+async function baseWordDefinition(word, endingsLeft = 2) {
+    for (const [ending, replacement] of ENDINGS) {
+        if (!word.endsWith(ending)) continue;
+        const base = word.slice(0, -ending.length) + replacement;
+        if (base.length < 2 || !lists.real.has(base)) continue;
+        const definition = (await dictionaryDefinition(base))
+            ?? (endingsLeft > 1 ? await baseWordDefinition(base, endingsLeft - 1) : null);
+        if (definition) return definition;
+    }
+    return null;
 }
 
 
@@ -159,9 +184,14 @@ function likeliestMeant(word, realCandidates) {
 
 // ---- definitions ----
 
-// the first definition from the free dictionary api: { partOfSpeech, text }, or null if it has
-// none or doesn't answer within 3 seconds
+// a word's first definition: { partOfSpeech, text }, or null if neither dictionary has one
 async function dictionaryDefinition(word) {
+    return (await freeDictionaryDefinition(word)) ?? (await wiktionaryDefinition(word));
+}
+
+// the first definition from the free dictionary api, or null if it has none or doesn't answer
+// within 3 seconds
+async function freeDictionaryDefinition(word) {
     try {
         const url = `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`;
         const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
@@ -170,6 +200,36 @@ async function dictionaryDefinition(word) {
         const meaning = first?.meanings?.[0];
         const text = meaning?.definitions?.[0]?.definition;
         return text ? { partOfSpeech: meaning.partOfSpeech, text: plainText(text) } : null;
+    } catch {
+        return null;
+    }
+}
+
+// the first definition from Wiktionary (free, no key; its text is CC BY-SA), or null if it has none
+// or doesn't answer within 3 seconds. English first, then Scots (the Scrabble list has many Scots
+// words, like "gaed": went), then any other language it's listed under. one that only says what
+// it's a form of ("simple past of lall") is swapped for that word's own definition, when it has one
+async function wiktionaryDefinition(word, followForm = true) {
+    try {
+        const url = `https://en.wiktionary.org/api/rest_v1/page/definition/${encodeURIComponent(word)}`;
+        const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
+        if (!res.ok) return null;
+        const byLanguage = await res.json();
+        const languages = ["en", "sco", ...Object.keys(byLanguage).filter((l) => l !== "en" && l !== "sco")];
+        for (const usage of languages.flatMap((language) => byLanguage[language] ?? [])) {
+            if (usage.partOfSpeech === "Symbol") continue; // language codes and the like
+            for (const { definition } of usage.definitions ?? []) {
+                // each definition is html
+                const html = new DOMParser().parseFromString(definition, "text/html");
+                const text = plainText(html.body.textContent);
+                // a "misspelling of" entry isn't what a Scrabble word means ("gae" isn't "gay")
+                if (!text || /misspelling of/i.test(text)) continue;
+                const formOf = html.querySelector(".form-of-definition-link a")?.textContent;
+                const base = followForm && formOf ? await wiktionaryDefinition(formOf.toLowerCase(), false) : null;
+                return base ?? { partOfSpeech: usage.partOfSpeech.toLowerCase(), text };
+            }
+        }
+        return null;
     } catch {
         return null;
     }

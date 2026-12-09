@@ -38,7 +38,9 @@ export function addRuleBadge(k) {
         });
 
     badge.onClick(() => {
-        if (!isPopupOpen(k)) showRule(k, rule, letter);
+        if (isPopupOpen(k)) return;
+        k.play("knock");
+        showRule(k, rule, letter);
     });
 }
 

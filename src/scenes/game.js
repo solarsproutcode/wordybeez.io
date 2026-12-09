@@ -35,7 +35,7 @@ export function endRound(k) {
         gameOver(k);
         return;
     }
-    const prompt = addWoodBoard(k, "Discard a tile", 70, { size: 16 });
+    const prompt = addWoodBoard(k, "Discard a cell", 70, { size: 16 });
     waitForDiscard(k, () => {
         prompt.destroy();
         startNextRound(k);

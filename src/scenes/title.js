@@ -2,7 +2,8 @@ import { colorPallete } from "../config";
 import { addPowerups } from "../objects/powerups"
 import { addTextBox, addRedTag, slideOutLeft, squash, flyBee, getJson, postJson } from "../helpers"
 import { DEV } from "../dev"
-import { addBackground } from "./background"
+import { addBackground, addAboutSign } from "./background"
+import { isPopupOpen } from "../objects/popup"
 import { loadLetters, todayUTC } from "../objects/letters"
 import { loadDictionary } from "../objects/dictionary"
 
@@ -20,7 +21,8 @@ export function title(k) {
             k.anchor("center"),
         ]);
         const startGame = addStartButton(k, () => onStartFn(k, day));
-        if (DEV) addRedTag(k, k, "DEV", 8).pos = k.vec2(14, 8);
+        if (DEV) addRedTag(k, k, "DEV", 8, ["shrinksAway"]).pos = k.vec2(14, 8);
+        addAboutSign(k);
         addPowerups(k, {
             onSelect: () => setStartReady(k, startGame),
             locked: () => starting,
@@ -92,7 +94,8 @@ function addStartButton(k, onStart) {
     });
 
     startGame.onClick(() => {
-        if (!startGame.ready) return; // no powerup picked yet
+        if (!startGame.ready || isPopupOpen(k)) return; // no powerup picked yet, or the credits are up
+        k.play("start", { volume: 0.6 }); // a little quieter than the other sounds
         squash(k, startGame);
         startGame.wait(0.3, onStart);
     });

@@ -4,7 +4,7 @@ import { addWordTiles } from "./tile";
 import { defineWord } from "./dictionary";
 
 // popups: on the leaderboard, a word's points and definition or the powerup someone picked; in
-// the game, today's rule (rule.js fills it in).
+// the game, today's rule (rule.js fills it in); and the credits, from the About sign.
 // each shades the screen with a box in the middle. tap anywhere to close
 
 const POPUP_W = 150;
@@ -79,6 +79,44 @@ export function showPowerup(k, { name, title, description }, button = null) {
     });
 }
 
+// the credits: each heading, and what it covers
+const CREDITS = [
+    ["Fonts", "04b30 by Yuji Oshimoto\nBitmgothic by Nomi\nYoster Island by codeman38"],
+    ["Words", "scrabble-dictionary (NWL)\nFree Dictionary API\nWiktionary (CC BY-SA 4.0)\nUrban Dictionary"],
+    ["Made with", "KAPLAY, glowbox CRT, double-metaphone, fastest-levenshtein, urban-dictionary-client"],
+];
+
+// "About" and the credits, each heading in brown
+export function showAbout(k) {
+    const heading = { size: 12, font: "bitmgothic" };
+    const line = { size: DEF_SIZE, font: "yoster", width: POPUP_W - 12 };
+    const height = (text, options) => k.formatText({ text, ...options }).height;
+    const pad = 6;
+    const gap = 6; // under "About", and between credits
+    // each text in order, with where it starts down the popup
+    const texts = [{ text: "About", options: heading, color: colorPallete.brown, center: true }];
+    for (const [title, credit] of CREDITS) {
+        texts.push({ text: title, options: line, color: colorPallete.brown });
+        texts.push({ text: credit, options: line, color: colorPallete.darkBrown, after: gap });
+    }
+    let y = pad;
+    for (const t of texts) {
+        t.y = y;
+        y += height(t.text, t.options) + (t.after ?? (t.center ? gap : 0));
+    }
+    const popupH = y - gap + pad;
+    openPopup(k, popupH, (popup, top) => {
+        for (const t of texts) {
+            popup.add([
+                k.text(t.text, t.options),
+                k.pos(t.center ? 0 : -(POPUP_W - 12) / 2, top + t.y),
+                k.anchor(t.center ? "top" : "topleft"),
+                k.color(t.color),
+            ]);
+        }
+    });
+}
+
 // a honey colored button in the popup's lower right that closes it, then calls onPress. greyed out
 // (and does nothing) if onPress is null
 function addPopupButton(k, popup, y, { label, onPress }, close) {
@@ -89,6 +127,7 @@ function addPopupButton(k, popup, y, { label, onPress }, close) {
     button.pos.x = POPUP_W / 2 - 6 - button.width / 2;
     if (!onPress) return;
     button.onClick(() => {
+        k.play("knock");
         close();
         onPress();
     });
@@ -152,6 +191,7 @@ function textHeight(k, text) {
 // "noun: a sweet fluid made by bees...". a Stik tu et or Comb Over word shows the real word it
 // counted as first, then that word's definition
 function definitionText(def) {
-    const meaning = def?.text ? `${def.partOfSpeech}: ${def.text}` : "No definition found";
+    const meaning = !def?.text ? "No definition found"
+        : def.partOfSpeech ? `${def.partOfSpeech}: ${def.text}` : def.text;
     return def?.countsAs ? `Counts as "${def.countsAs.toUpperCase()}"\n${meaning}` : meaning;
 }
