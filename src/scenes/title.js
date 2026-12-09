@@ -31,7 +31,7 @@ export function title(k) {
         // Help sign)
         if (!localStorage.getItem("seenHowToPlay")) {
             localStorage.setItem("seenHowToPlay", "1");
-            k.onLoad(() => showHowToPlay(k));
+            k.onLoad(() => showHowToPlay(k, 0, true));
         }
     })
 }

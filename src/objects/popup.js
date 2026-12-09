@@ -252,8 +252,10 @@ const HOW_TO_PLAY = [
     },
 ];
 
-// how to play, as a page of HOW_TO_PLAY with a Next button (Got it on the last), from page 0
-export function showHowToPlay(k, page = 0) {
+// how to play, as a page of HOW_TO_PLAY with a Next button (Got it on the last), from page 0.
+// only the first page pops in, the next ones swap in place. firstTime: it can't be closed until
+// Got it, so the first visit reads it all
+export function showHowToPlay(k, page = 0, firstTime = false) {
     const { title, text, picture } = HOW_TO_PLAY[page];
     const last = page === HOW_TO_PLAY.length - 1;
     const heading = { text: title, size: 12, font: "bitmgothic", align: "center", width: POPUP_W - 12 };
@@ -281,9 +283,9 @@ export function showHowToPlay(k, page = 0) {
         ]);
         addPopupButton(k, popup, buttonY, {
             label: last ? "Got it" : "Next",
-            onPress: () => { if (!last) showHowToPlay(k, page + 1); },
+            onPress: () => { if (!last) showHowToPlay(k, page + 1, firstTime); },
         }, () => close());
-    }, { closeInside: false });
+    }, { closeInside: false, closeOutside: !firstTime, pop: page === 0 });
 }
 
 // a honey colored button in the popup's lower right that closes it, then calls onPress. greyed out
@@ -304,9 +306,10 @@ function addPopupButton(k, popup, y, { label, onPress }, close) {
 
 // shades the screen and pops a box in the middle. fill(popup, top) adds its contents, placed
 // around the popup's center (top is its top edge). returns a function that closes it.
-// closeInside false: a tap on the box itself doesn't close it, only one outside it (how to play,
-// so a stray tap doesn't lose the page)
-export function openPopup(k, popupH, fill, { closeInside = true } = {}) {
+// closeInside false: a tap on the box itself doesn't close it (how to play, so a stray tap doesn't
+// lose the page). closeOutside false: nor does one outside it, only its button (how to play the
+// first time, read to the end). pop false: it's there at once, no pop in (how to play's next page)
+export function openPopup(k, popupH, fill, { closeInside = true, closeOutside = true, pop = true } = {}) {
     const shade = k.add([
         k.rect(k.width(), k.height()),
         k.color(colorPallete.darkBrown),
@@ -320,14 +323,14 @@ export function openPopup(k, popupH, fill, { closeInside = true } = {}) {
         k.anchor("center"),
         k.color(colorPallete.lightYellow),
         k.outline(2, k.Color.fromHex(colorPallete.brown)),
-        k.scale(0),
+        k.scale(pop ? 0 : 1),
         k.timer(),
         k.z(11),
         "popup",
     ]);
     fill(popup, -popupH / 2);
     // pops in like the other boxes
-    popup.tween(0, 1, 0.25, (s) => popup.scale = k.vec2(s), k.easings.easeOutBack);
+    if (pop) popup.tween(0, 1, 0.25, (s) => popup.scale = k.vec2(s), k.easings.easeOutBack);
 
     // the press that opened the popup also lands on the new shade, so only close on a press
     // after that one is released
@@ -343,7 +346,7 @@ export function openPopup(k, popupH, fill, { closeInside = true } = {}) {
         if (!ready || popup.get("popupButton").some((button) => button.isHovering())) return;
         const mouse = k.mousePos();
         const inside = Math.abs(mouse.x - popup.pos.x) <= POPUP_W / 2 && Math.abs(mouse.y - popup.pos.y) <= popupH / 2;
-        if (inside && !closeInside) return;
+        if (inside ? !closeInside : !closeOutside) return;
         close();
     });
     return close;
