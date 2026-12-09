@@ -94,6 +94,7 @@ export function showPowerup(k, { name, title, description }, button = null) {
 
 // the credits: each heading, and what it covers
 const CREDITS = [
+    ["Made by", "Solar Sprout\nsolarsprout.online"],
     ["Fonts", "04b30 by Yuji Oshimoto\nBitmgothic by Nomi\nYoster Island by codeman38"],
     ["Words", "scrabble-dictionary (NWL)\nFree Dictionary API\nWiktionary (CC BY-SA 4.0)\nUrban Dictionary"],
     ["Made with", "KAPLAY, glowbox CRT, double-metaphone, fastest-levenshtein, urban-dictionary-client"],

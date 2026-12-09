@@ -56,37 +56,78 @@ export function addAboutSign(k) {
     return sign;
 }
 
-// each stop on the bee's path
-const BEE_START = [-6, 60];
-const BEE_PATH = [
-    { x: 50, y: 60, time: 1.6 },
-    { x: 40, y: 35, time: 0.8 },
-    { x: 80, y: 45, time: 0.8 },
-    { x: 200, y: 70, time: 0.8 },
+// the bee's flights on the title, taken in turn: where each starts (off screen) and its stops.
+// the bee faces the way it's flying
+const BEE_FLIGHTS = [
+    // in from the left, a loop by the hive, out the right
+    {
+        start: [-6, 60],
+        stops: [
+            { x: 50, y: 60, time: 1.6 },
+            { x: 40, y: 35, time: 0.8 },
+            { x: 80, y: 45, time: 0.8 },
+            { x: 200, y: 70, time: 0.8 },
+        ],
+    },
+    // in from the right to the hive's door, then over to the flowers, then out the left
+    {
+        start: [186, 40],
+        stops: [
+            { x: 120, y: 62, time: 1.2 },
+            { x: 91, y: 50, time: 0.8 },
+            { x: 91, y: 50, time: 0.6 }, // resting at the door
+            { x: 28, y: 36, time: 1.2 },
+            { x: 28, y: 36, time: 0.6 }, // resting on the flowers
+            { x: -10, y: 60, time: 0.8 },
+        ],
+    },
+    // bobbing up and down across the screen without stopping, left to right (wave: it keeps a
+    // steady speed across, easing only up and down, so it never pauses at a stop)
+    {
+        start: [-6, 55],
+        wave: true,
+        stops: [
+            { x: 28, y: 75, time: 0.6 },
+            { x: 62, y: 55, time: 0.6 },
+            { x: 96, y: 75, time: 0.6 },
+            { x: 130, y: 55, time: 0.6 },
+            { x: 164, y: 75, time: 0.6 },
+            { x: 198, y: 55, time: 0.6 },
+        ],
+    },
 ];
 
 function addBee(k) {
     const b = k.add([
         k.sprite("bee", { anim: "fly" }),
-        k.pos(...BEE_START),
+        k.pos(...BEE_FLIGHTS[0].start),
         k.anchor("center"),
         k.timer(), // for flyBee
         k.stay(),
         "background"
     ]);
-    flyBeePath(k, b, 0);
+    flyBeePath(k, b, 0, 0);
     return b
 }
 
-// flies hop i of the path, then the next. loops on the title screen until a powerup is chosen
-function flyBeePath(k, b, i) {
-    if (i === BEE_PATH.length) {
-        // finished the path (off the right edge): once a powerup's chosen or we've left the title,
-        // the bee is done
+// flies stop i of a flight, then the next. after each flight comes the next one, on the title
+// screen until a powerup is chosen
+function flyBeePath(k, b, flight, i) {
+    if (i === BEE_FLIGHTS[flight].stops.length) {
+        // finished the flight (off screen): once a powerup's chosen or we've left the title, the
+        // bee is done
         if (chosenPowerup || k.getSceneName() !== "title") return b.destroy();
-        b.pos = k.vec2(...BEE_START);
+        flight = (flight + 1) % BEE_FLIGHTS.length;
+        b.pos = k.vec2(...BEE_FLIGHTS[flight].start);
         i = 0;
     }
-    const { x, y, time } = BEE_PATH[i];
-    flyBee(k, b, k.vec2(x, y), time, () => flyBeePath(k, b, i + 1));
+    const { x, y, time } = BEE_FLIGHTS[flight].stops[i];
+    if (x !== b.pos.x) b.flipX = x < b.pos.x; // faces the way it's going (resting: as it was)
+    const next = () => flyBeePath(k, b, flight, i + 1);
+    if (BEE_FLIGHTS[flight].wave) {
+        b.tween(b.pos.x, x, time, (v) => b.pos.x = v, k.easings.linear);
+        b.tween(b.pos.y, y, time, (v) => b.pos.y = v, k.easings.easeInOutSine).onEnd(next);
+    } else {
+        flyBee(k, b, k.vec2(x, y), time, next);
+    }
 }
