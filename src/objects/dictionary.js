@@ -184,9 +184,11 @@ function likeliestMeant(word, realCandidates) {
 
 // ---- definitions ----
 
-// a word's first definition: { partOfSpeech, text }, or null if neither dictionary has one
+// a word's first definition: { partOfSpeech, text }, or null if neither dictionary has one. both
+// are asked at once (the free dictionary's preferred), so a word only Wiktionary has isn't slower
 async function dictionaryDefinition(word) {
-    return (await freeDictionaryDefinition(word)) ?? (await wiktionaryDefinition(word));
+    const [free, wiktionary] = await Promise.all([freeDictionaryDefinition(word), wiktionaryDefinition(word)]);
+    return free ?? wiktionary;
 }
 
 // the first definition from the free dictionary api, or null if it has none or doesn't answer

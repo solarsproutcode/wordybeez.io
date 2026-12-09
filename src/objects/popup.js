@@ -18,26 +18,39 @@ export function isPopupOpen(k) {
     return k.get("popup").length > 0;
 }
 
-let lookingUp = false; // a word's definition is on its way, so another tap doesn't open a second
+const LOOKING_UP = "Looking it up...";
 
-// the tapped word, big, with its points and definition. the definition is looked up now (see
-// dictionary.js), so the popup opens once it's in. powerupId: the powerup its player picked
-export async function showDefinition(k, word, powerupId) {
-    if (word.tiles.length === 0 || lookingUp) return;
-    lookingUp = true;
-    const definition = await defineWord(word.tiles.map((t) => t.letter).join(""), powerupId);
-    lookingUp = false;
-    if (isPopupOpen(k)) return; // something else opened meanwhile
-    const text = definitionText(definition);
-    const popupH = 50 + textHeight(k, text) + 8;
+// the tapped word, big, with its points and definition. it opens right away, and the definition
+// fills in once it's in (see dictionary.js). usually it already is: the leaderboard looks each
+// word up as it's shown. powerupId: the powerup its player picked
+export function showDefinition(k, word, powerupId) {
+    if (word.tiles.length === 0) return;
+    const lookup = defineWord(word.tiles.map((t) => t.letter).join(""), powerupId);
+    const popupH = definitionPopupHeight(k, LOOKING_UP);
+    let text = null;
     openPopup(k, popupH, (popup, top) => {
         // full size tiles zigzag over ~38px, so center them far enough down to clear the top edge
         addWordTiles(k, popup, word.tiles, 0, top + 26, POPUP_W - 16, 1);
         // a small red tag pinned over the top left corner, straddling the edge at a slight tilt
         const points = addRedTag(k, popup, `${word.points} pts`, 8, [k.rotate(-8)]);
         points.pos = k.vec2(-POPUP_W / 2 + 4 + points.width / 2, top);
-        addPopupText(k, popup, text, top + 50);
+        text = addPopupText(k, popup, LOOKING_UP, top + 50);
     });
+    const popup = k.get("popup")[0];
+    lookup.then((definition) => {
+        if (!popup.exists()) return; // closed before it came in
+        const newText = definitionText(definition);
+        const newH = definitionPopupHeight(k, newText);
+        // the popup is centered, so its top moves by half the change: everything in it moves too
+        for (const child of popup.children) child.pos.y += (popupH - newH) / 2;
+        popup.height = newH;
+        text.text = newText;
+    });
+}
+
+// room for the tiles, then the text under them
+function definitionPopupHeight(k, text) {
+    return 50 + textHeight(k, text) + 8;
 }
 
 // the powerup they picked: big and faded behind, with its name and ability on top of it.
@@ -177,7 +190,7 @@ export function openPopup(k, popupH, fill) {
 
 // wrapped popup text, size and width shared by both popups
 function addPopupText(k, popup, text, y) {
-    popup.add([
+    return popup.add([
         k.text(text, { size: DEF_SIZE, font: "yoster", width: POPUP_W - 12 }),
         k.pos(-(POPUP_W - 12) / 2, y),
         k.color(colorPallete.darkBrown),

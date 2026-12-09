@@ -1,4 +1,5 @@
 import { colorPallete } from "../config";
+import { defineWord } from "./dictionary";
 import { addTextBox, addRedTag, addWoodBoard, squash } from "../helpers";
 import { addWordTiles } from "./tile";
 import { isPopupOpen, showDefinition, showPowerup } from "./popup";
@@ -325,6 +326,8 @@ function addWordStepper(k, card, words, powerupId, left, right, top, bottom) {
     const show = (slideFrom = 0) => {
         shown?.destroy();
         const word = words[index];
+        // start looking it up now, so the definition's usually in before it's tapped
+        if (word?.tiles.length) defineWord(word.tiles.map((t) => t.letter).join(""), powerupId);
         shown = card.add([
             k.pos(0, 0),
             // the word's whole spot is clickable, not just its tiles
