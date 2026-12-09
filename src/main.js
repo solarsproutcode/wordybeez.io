@@ -25,15 +25,18 @@ loadDictionary().catch((err) => console.error("couldn't load the word lists", er
 const music = new Audio("audio/WordyBeez.mp3");
 music.loop = true;
 music.volume = 0.5;
+// what counts as interacting differs: a mouse button going down does, but on a phone only the
+// finger lifting does (pointerup, touchend). so it listens for all of them, and keeps listening
+// until the music has actually started. kaplay's sound effects wait the same way (its audio stays
+// suspended), and it only wakes them on a mouse-style press, so they're woken here too
+const INTERACTIONS = ["pointerdown", "pointerup", "touchend", "keydown"];
 const startMusic = () => {
-    removeEventListener("pointerdown", startMusic);
-    removeEventListener("keydown", startMusic);
-    music.play().catch((err) => console.error("couldn't start the music", err));
+    k.audioCtx.resume().catch(() => {});
+    music.play()
+        .then(() => INTERACTIONS.forEach((event) => removeEventListener(event, startMusic)))
+        .catch(() => {}); // not allowed yet: the next interaction tries again
 };
-music.play().catch(() => {
-    addEventListener("pointerdown", startMusic);
-    addEventListener("keydown", startMusic);
-});
+music.play().catch(() => INTERACTIONS.forEach((event) => addEventListener(event, startMusic)));
 
 // already played today: straight to the leaderboard
 getJson("/api/me")
