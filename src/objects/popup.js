@@ -244,7 +244,7 @@ const HOW_TO_PLAY = [
     },
     {
         title: "The leaderboard",
-        text: "Most points or best word. Come back tomorrow",
+        text: "Most points or best word. Come back tomorrow!",
         picture: (k, popup, y) => {
             const scale = PICTURE_H / k.getSprite("cupboard").data.height;
             popup.add([k.sprite("cupboard"), k.pos(0, y), k.anchor("center"), k.scale(scale)]);
