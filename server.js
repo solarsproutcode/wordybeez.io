@@ -52,6 +52,9 @@ const BOARD_CACHE_TIME = 5000; // ms a leaderboard's top 100 is reused before as
 // express runs these in order, top to bottom, for every request
 
 const app = express();
+// behind the host's https proxy: trust what it says about the request (https or not), so the pid
+// cookie is marked Secure there
+app.set("trust proxy", 1);
 // gzips responses: the word lists are ~2MB, ~0.5MB zipped
 app.use(compression());
 // parses a JSON request body (sent with Content-Type: application/json) into req.body.
@@ -93,7 +96,9 @@ function keysFor(prefix) {
 }
 
 function setPidCookie(res, pid) {
-    res.setHeader("Set-Cookie", `pid=${pid}; Max-Age=${ONE_YEAR}; Path=/; HttpOnly; SameSite=Lax`);
+    // Secure (only ever sent over https) when the page is on https
+    const secure = res.req.secure ? "; Secure" : "";
+    res.setHeader("Set-Cookie", `pid=${pid}; Max-Age=${ONE_YEAR}; Path=/; HttpOnly; SameSite=Lax${secure}`);
 }
 
 const redis = createClient({ url: process.env.REDIS_URL });
