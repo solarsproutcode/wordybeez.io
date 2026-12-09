@@ -1,10 +1,13 @@
 import { colorPallete } from "../config";
 import { addRedTag, addTextBox, addHoneyButton } from "../helpers";
-import { addWordTiles } from "./tile";
+import { addWordTiles, addLetter } from "./tile";
 import { defineWord } from "./dictionary";
+import { addCross, addCheck } from "./rule";
+import { LETTER_POINTS } from "./letters";
 
 // popups: on the leaderboard, a word's points and definition or the powerup someone picked; in
-// the game, today's rule (rule.js fills it in); and the credits, from the About sign.
+// the game, today's rule (rule.js fills it in); the credits, from the About sign; and how to play,
+// from the Help sign (and on the first visit).
 // each shades the screen with a box in the middle. tap anywhere to close
 
 const POPUP_W = 150;
@@ -131,6 +134,158 @@ export function showAbout(k) {
     });
 }
 
+// how to play, a page at a time: each page's heading, its picture (drawn centered on 0, y, within
+// PICTURE_H) and a line of text under it
+const PICTURE_H = 52;
+const tiles = (word) => [...word].map((letter) => ({ letter }));
+const HOW_TO_PLAY = [
+    {
+        title: "Welcome to WordyBeez",
+        text: "Same letters for everyone. One game a day",
+        picture: (k, popup, y) => addWordTiles(k, popup, tiles("BEE"), 0, y, POPUP_W - 16, 1),
+    },
+    {
+        title: "Pick a powerup",
+        text: "Tap one to see what it does, pick one, then Beegin",
+        // the stick, flower and jar side by side, all scaled alike (so they keep their sizes on
+        // the title) to fit the tallest, the jar
+        picture: (k, popup, y) => ["stick", "flower", "jar"].forEach((name, i) => {
+            const scale = PICTURE_H / k.getSprite("jar").data.height;
+            popup.add([k.sprite(name), k.pos((i - 1) * 45, y), k.anchor("center"), k.scale(scale)]);
+        }),
+    },
+    {
+        title: "Spell words",
+        text: "Tap cells to spell a word, then deliver it",
+        picture: (k, popup, y) => {
+            addWordTiles(k, popup, tiles("HONEY"), 0, y - 10, POPUP_W - 16, 0.7);
+            addHoneyButton(k, "Deliver to Queen", y + 18, { size: 8, pop: false, x: 0, parent: popup });
+        },
+    },
+    {
+        title: "Word points",
+        text: "Each letter's points are in its corner. A word scores them all added up",
+        // BUZZ with each tile's points in its corner (red, like the board's), and its total in red
+        // (like a delivered word's)
+        picture: (k, popup, y) => {
+            const word = "BUZZ";
+            for (const [i, hex] of addWordTiles(k, popup, tiles(word), 0, y - 8, POPUP_W - 16, 0.85).entries()) {
+                hex.add([
+                    k.text(String(LETTER_POINTS[word[i]]), { size: 8, font: "yoster" }),
+                    k.pos(9, 8),
+                    k.anchor("right"),
+                    k.color(colorPallete.red),
+                ]);
+            }
+            popup.add([
+                k.text(`+${[...word].reduce((sum, letter) => sum + LETTER_POINTS[letter], 0)}`, { size: 12, font: "yoster" }),
+                k.pos(0, y + 20),
+                k.anchor("center"),
+                k.color(colorPallete.red),
+            ]);
+        },
+    },
+    {
+        title: "Five rounds",
+        text: "One word a round, 30 seconds each. Then discard a cell, and more fly in",
+        picture: (k, popup, y) => {
+            addWordTiles(k, popup, tiles("12345"), 0, y - 10, POPUP_W - 16, 0.7);
+            // the round timer's green bush (see game.js), smaller, counting down: red with a
+            // tick for the last few seconds, then it starts over
+            const timer = addTextBox(k, "30", y + 16, colorPallete.green, colorPallete.white, { size: 12, font: "bitmgothic" }, [], 1, 0, popup);
+            timer.width += 8;
+            timer.height += 2;
+            timer.radius = timer.height / 2;
+            const label = timer.children[0];
+            let secondsLeft = 30;
+            timer.loop(1, () => {
+                secondsLeft = secondsLeft === 0 ? 30 : secondsLeft - 1;
+                label.text = String(secondsLeft);
+                timer.color = k.Color.fromHex(secondsLeft <= 5 ? colorPallete.red : colorPallete.green);
+                if (secondsLeft <= 5) {
+                    timer.tween(k.vec2(1.2), k.vec2(1), 0.3, (s) => timer.scale = s, k.easings.easeOutElastic);
+                }
+            });
+        },
+    },
+    {
+        title: "Trapped cells",
+        text: "Surround a cell on all six sides to trap it. It turns red and is worth 10 more points",
+        // a red tile with six around it, worth 10 more
+        picture: (k, popup, y) => {
+            const scale = 0.55;
+            const { width: w, height: h } = k.getSprite("hexagon").data;
+            const around = [[0, -1], [0, 1], [-0.75, -0.5], [0.75, -0.5], [-0.75, 0.5], [0.75, 0.5]];
+            for (const [dx, dy] of [[0, 0], ...around]) {
+                popup.add([
+                    k.sprite(dx === 0 && dy === 0 ? "hexagon2" : "hexagon"),
+                    k.pos(dx * w * scale, y + dy * h * scale),
+                    k.anchor("center"),
+                    k.scale(scale),
+                ]);
+            }
+            popup.add([
+                k.text("+10", { size: 8, font: "yoster" }),
+                k.pos(0, y),
+                k.anchor("center"),
+                k.color(colorPallete.darkBrown), // like a trapped tile's points
+            ]);
+        },
+    },
+    {
+        title: "By royal decree",
+        text: "Each day a letter is banned or required. Tap its badge in the corner to check",
+        // a tile with the X, and one with the check
+        picture: (k, popup, y) => [addCross, addCheck].forEach((addMark, i) => {
+            const tile = popup.add([k.sprite("hexagon"), k.pos((i * 2 - 1) * 25, y), k.anchor("center")]);
+            addLetter(k, tile, i === 0 ? "Q" : "E");
+            addMark(k, tile);
+        }),
+    },
+    {
+        title: "The leaderboard",
+        text: "Most points or best word. Come back tomorrow",
+        picture: (k, popup, y) => {
+            const scale = PICTURE_H / k.getSprite("cupboard").data.height;
+            popup.add([k.sprite("cupboard"), k.pos(0, y), k.anchor("center"), k.scale(scale)]);
+        },
+    },
+];
+
+// how to play, as a page of HOW_TO_PLAY with a Next button (Got it on the last), from page 0
+export function showHowToPlay(k, page = 0) {
+    const { title, text, picture } = HOW_TO_PLAY[page];
+    const last = page === HOW_TO_PLAY.length - 1;
+    const heading = { text: title, size: 12, font: "bitmgothic", align: "center", width: POPUP_W - 12 };
+    const headingH = k.formatText(heading).height;
+    const pad = 6;
+    const gap = 4;
+    const popupH = pad + headingH + gap + PICTURE_H + gap + textHeight(k, text) + gap + BUTTON_H + pad;
+    const close = openPopup(k, popupH, (popup, top) => {
+        popup.add([
+            k.text(title, heading),
+            k.pos(0, top + pad),
+            k.anchor("top"),
+            k.color(colorPallete.brown),
+        ]);
+        const pictureTop = top + pad + headingH + gap;
+        picture(k, popup, pictureTop + PICTURE_H / 2);
+        addPopupText(k, popup, text, pictureTop + PICTURE_H + gap);
+        const buttonY = top + popupH - pad - BUTTON_H / 2;
+        // which page, in the lower left
+        popup.add([
+            k.text(`${page + 1}/${HOW_TO_PLAY.length}`, { size: DEF_SIZE, font: "yoster" }),
+            k.pos(-POPUP_W / 2 + 8, buttonY),
+            k.anchor("left"),
+            k.color(colorPallete.brown),
+        ]);
+        addPopupButton(k, popup, buttonY, {
+            label: last ? "Got it" : "Next",
+            onPress: () => { if (!last) showHowToPlay(k, page + 1); },
+        }, () => close());
+    }, { closeInside: false });
+}
+
 // a honey colored button in the popup's lower right that closes it, then calls onPress. greyed out
 // (and does nothing) if onPress is null
 function addPopupButton(k, popup, y, { label, onPress }, close) {
@@ -148,8 +303,10 @@ function addPopupButton(k, popup, y, { label, onPress }, close) {
 }
 
 // shades the screen and pops a box in the middle. fill(popup, top) adds its contents, placed
-// around the popup's center (top is its top edge). returns a function that closes it
-export function openPopup(k, popupH, fill) {
+// around the popup's center (top is its top edge). returns a function that closes it.
+// closeInside false: a tap on the box itself doesn't close it, only one outside it (how to play,
+// so a stray tap doesn't lose the page)
+export function openPopup(k, popupH, fill, { closeInside = true } = {}) {
     const shade = k.add([
         k.rect(k.width(), k.height()),
         k.color(colorPallete.darkBrown),
@@ -184,6 +341,9 @@ export function openPopup(k, popupH, fill) {
     shade.onClick(() => {
         // a press on one of the popup's buttons is the button's, not the shade's
         if (!ready || popup.get("popupButton").some((button) => button.isHovering())) return;
+        const mouse = k.mousePos();
+        const inside = Math.abs(mouse.x - popup.pos.x) <= POPUP_W / 2 && Math.abs(mouse.y - popup.pos.y) <= popupH / 2;
+        if (inside && !closeInside) return;
         close();
     });
     return close;

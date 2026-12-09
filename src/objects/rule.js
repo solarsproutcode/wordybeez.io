@@ -2,6 +2,8 @@ import { colorPallete } from "../config";
 import { addLetter } from "./tile";
 import { todayRule } from "./letters";
 import { isPopupOpen, openPopup } from "./popup";
+import { hasPowerup } from "./powerups";
+import { RULE_JAR } from "./powerupList";
 
 // today's rule, shown as the game starts: its letter's tile slides in from the right, a red X
 // (banned) or green check (required) pops on over it, then it shrinks into the bottom right and
@@ -68,6 +70,16 @@ function showRule(k, rule, letter) {
     });
 }
 
+// a board tile with the banned letter wears the X too (none once Pot of Gold lifts the rule).
+// called again when its letter changes (Full Bloom), so the X comes or goes with it
+export function markIfBanned(k, hex) {
+    const { rule, letter } = todayRule;
+    for (const mark of hex.get("bannedMark")) mark.destroy();
+    if (rule === "banned" && hex.letter === letter && !hasPowerup(RULE_JAR.banned)) {
+        addCross(k, hex).use("bannedMark");
+    }
+}
+
 // the rule's mark over a tile, hidden until popMark: an X if banned, a check if required
 function addMark(k, tile, rule) {
     const mark = rule === "banned" ? addCross(k, tile) : addCheck(k, tile);
@@ -79,15 +91,15 @@ function popMark(k, mark) {
     mark.tween(0, 1, 0.3, (s) => mark.scale = k.vec2(s), k.easings.easeOutBack);
 }
 
-// a red X over the tile: two crossed bars
-function addCross(k, tile) {
+// a red X over the tile: two crossed bars (how to play shows it too)
+export function addCross(k, tile) {
     const mark = tile.add([k.pos(0, 0), k.scale(1), k.timer()]);
     for (const angle of [45, -45]) addBar(k, mark, colorPallete.red, 3, 24, 0, 0, angle);
     return mark;
 }
 
 // a green check over the tile: a short bar and a long one meeting at the bottom
-function addCheck(k, tile) {
+export function addCheck(k, tile) {
     const mark = tile.add([k.pos(0, 0), k.scale(1), k.timer()]);
     addBar(k, mark, colorPallete.green, 3, 10, -5, 3, -45);
     addBar(k, mark, colorPallete.green, 3, 20, 3, -1, 35);

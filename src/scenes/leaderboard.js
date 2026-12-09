@@ -4,7 +4,7 @@ import { addShelves } from "../objects/shelf";
 import { pickLetter, ALPHABET } from "../objects/letterPicker";
 import { BANNED_CHOICES, REQUIRED_CHOICES } from "../objects/letters";
 import { powerupById } from "../objects/powerups";
-import { addBackground, addAboutSign } from "./background";
+import { addBackground, addSigns } from "./background";
 import { isPopupOpen } from "../objects/popup";
 
 // the leaderboard: a cupboard slides up with today's scores on its shelves (see shelf.js).
@@ -54,7 +54,7 @@ async function showLeaderboard(k, result) {
         // with the cupboard sliding up. not when the page opens straight onto it: until the first
         // tap the browser holds sounds back, and this one would play late, on that tap
         if (k.audioCtx.state === "running") k.play("leaderboard");
-        addAboutSign(k);
+        addSigns(k);
         if (me) addShareButton(k, me, { points, word });
     });
 }

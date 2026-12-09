@@ -23,14 +23,15 @@ export function addLetter(k, hex, letter) {
 }
 
 // a saved word as tiles (trapped ones red), zigzagging like the word in game. centered on x, y,
-// up to maxScale, smaller if needed to fit maxWidth. the leaderboard's shelves and popup use it
+// up to maxScale, smaller if needed to fit maxWidth. the leaderboard's shelves and popup use it.
+// returns the tiles added
 export function addWordTiles(k, parent, tiles, x, y, maxWidth, maxScale) {
-    if (tiles.length === 0) return;
+    if (tiles.length === 0) return [];
     const { width: w, height: h } = k.getSprite("hexagon").data;
     const fullWidth = w * (1 + 0.75 * (tiles.length - 1));
     const scale = Math.min(maxScale, maxWidth / fullWidth);
     const left = x - fullWidth * scale / 2;
-    tiles.forEach((tile, i) => {
+    return tiles.map((tile, i) => {
         const hex = parent.add([
             k.sprite(tile.trapped ? "hexagon2" : "hexagon"),
             k.pos(left + (w / 2 + i * w * 0.75) * scale, y + (i % 2 === 0 ? 1 : -1) * h / 4 * scale),
@@ -38,5 +39,6 @@ export function addWordTiles(k, parent, tiles, x, y, maxWidth, maxScale) {
             k.scale(scale),
         ]);
         addLetter(k, hex, tile.letter);
+        return hex;
     });
 }

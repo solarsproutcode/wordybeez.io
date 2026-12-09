@@ -4,6 +4,7 @@ import { LETTER_POINTS, loadLetters, letterAt } from "./letters";
 import { addLetter } from "./tile";
 import { isLetterPickerOpen } from "./letterPicker";
 import { isPopupOpen } from "./popup";
+import { markIfBanned } from "./rule";
 
 // center tile pop
 export const POP_GROW_TIME = 0.2;
@@ -193,6 +194,7 @@ function updateTrapped(k) {
         hex.trapped = trapped;
         hex.use(k.sprite(trapped ? "hexagon2" : "hexagon"));
         hex.pointsLabel.text = String(tilePoints(hex));
+        hex.pointsLabel.color = k.Color.fromHex(trapped ? colorPallete.darkBrown : colorPallete.red);
     }
 }
 
@@ -224,12 +226,14 @@ function addHexagon(k, pos, scale = 1) {
         k.vec2(hw / 2, hh), k.vec2(-hw / 2, hh), k.vec2(-hw, 0),
     ]);
     addLetter(k, hex, letter);
-    // small point value in the lower right corner, right-anchored so two digits fit
+    markIfBanned(k, hex);
+    // small point value in the lower right corner, right-anchored so two digits fit. red on the
+    // yellow tile (dark brown once it's trapped and red, see updateTrapped)
     hex.pointsLabel = hex.add([
         k.text(String(tilePoints(hex)), { size: 8, font: "yoster" }),
         k.pos(9, 8),
         k.anchor("right"),
-        k.color(colorPallete.lightYellow),
+        k.color(colorPallete.red),
     ]);
 
     hex.onClick(() => {
@@ -286,6 +290,7 @@ export function changeLetter(k, hex, letter) {
     hex.letter = letter;
     for (const text of hex.get("letter")) text.destroy();
     addLetter(k, hex, letter);
+    markIfBanned(k, hex);
     hex.pointsLabel.text = String(tilePoints(hex));
 }
 

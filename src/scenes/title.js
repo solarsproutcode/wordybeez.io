@@ -2,8 +2,8 @@ import { colorPallete } from "../config";
 import { addPowerups } from "../objects/powerups"
 import { addTextBox, addRedTag, slideOutLeft, squash, flyBee, getJson, postJson } from "../helpers"
 import { DEV } from "../dev"
-import { addBackground, addAboutSign } from "./background"
-import { isPopupOpen } from "../objects/popup"
+import { addBackground, addSigns } from "./background"
+import { isPopupOpen, showHowToPlay } from "../objects/popup"
 import { loadLetters, todayUTC } from "../objects/letters"
 import { loadDictionary } from "../objects/dictionary"
 
@@ -22,11 +22,17 @@ export function title(k) {
         ]);
         const startGame = addStartButton(k, () => onStartFn(k, day));
         if (DEV) addRedTag(k, k, "DEV", 8, ["shrinksAway"]).pos = k.vec2(14, 8);
-        addAboutSign(k);
+        addSigns(k);
         addPowerups(k, {
             onSelect: () => setStartReady(k, startGame),
             locked: () => starting,
         })
+        // the first visit: how to play, once the sprites it draws are in (after that, from the
+        // Help sign)
+        if (!localStorage.getItem("seenHowToPlay")) {
+            localStorage.setItem("seenHowToPlay", "1");
+            k.onLoad(() => showHowToPlay(k));
+        }
     })
 }
 
